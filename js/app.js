@@ -975,7 +975,7 @@ function ensureOwnResults() {
 async function runLive(key, card) {
   const e = liveEls(card);
   if (state.running || state.liveRunning) { e.status.textContent = t('live.busy'); return; }
-  // iOS: the motion permission request must be the first thing after the tap.
+  // The motion permission request (iOS, newer Chrome) must be the first thing after the tap.
   const motionPerm = key === 'motion' ? requestMotionPermission() : null;
   state.liveRunning = key;
   setLiveButtons();

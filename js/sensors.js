@@ -440,7 +440,7 @@ export async function runSensorAi({ quick = false, onStep, signal } = {}) {
 }
 
 // ------------------------------------------------------------------ live: motion
-// iOS asks for motion permission; the call must come straight from a tap.
+// Some browsers (iOS Safari, newer Chrome) ask for motion permission; the call must come straight from a tap.
 export function motionNeedsPermission() {
   return typeof window.DeviceMotionEvent?.requestPermission === 'function';
 }
