@@ -33,9 +33,12 @@ const page = await open('http://localhost:8080/', phone);
 const dev = await page.evaluate(() => window.permacomptest.state.device);
 log('device', JSON.stringify({ coi: dev.coi, cores: dev.cores, mem: dev.memoryGB, wasm: dev.wasm, gpu: dev.gpu?.available, browser: dev.browser, os: dev.os }));
 await page.screenshot({ path: `${out}/01-idle-phone.png`, fullPage: true });
-const TESTS = ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-sensor', 't-llm', 't-vlm'];
+const TESTS = ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-soundscape', 't-sensor', 't-llm', 't-vlm'];
 const picked = () => page.evaluate((ids) => ids.filter((id) => document.getElementById(id).checked).map((id) => id.slice(2)).join(','), TESTS);
 log('quick preset:', await picked(), '|', await page.$eval('#modeTotal', (e) => e.textContent));
+
+await page.click('.mode[data-mode="lite"]');
+log('lite preset:', await picked(), '|', await page.$eval('#modeTotal', (e) => e.textContent));
 
 // The Pro key turns on everything, multimodal included
 await page.click('.mode[data-mode="pro"]');
@@ -48,7 +51,7 @@ await page.evaluate((full) => {
   const sel = document.getElementById('o-sus-sec');
   sel.append(new Option('6', '6'));
   sel.value = '6';
-  for (const id of ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-sensor', 't-llm']) document.getElementById(id).checked = true;
+  for (const id of ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-soundscape', 't-sensor', 't-llm']) document.getElementById(id).checked = true;
   document.getElementById('t-vlm').checked = false;
   document.getElementById('o-det-11').checked = full;
   document.getElementById('o-audio-big').checked = full;
@@ -69,7 +72,7 @@ await page.waitForFunction(() => window.permacomptest.state.running === false, {
 log(`run took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 const R = await page.evaluate(() => {
   const R = window.permacomptest.state.R;
-  return JSON.parse(JSON.stringify({ errors: R.errors, cpu: R.cpu, wasmMemMB: R.wasmMemMB, sustain: R.sustain, vision: R.vision, audio: R.audio, sensorAi: R.sensorAi, llm: R.llm, hidden: R.hidden }));
+  return JSON.parse(JSON.stringify({ errors: R.errors, cpu: R.cpu, wasmMemMB: R.wasmMemMB, sustain: R.sustain, vision: R.vision, audio: R.audio, soundscape: R.soundscape, sensorAi: R.sensorAi, llm: R.llm, hidden: R.hidden }));
 });
 log('errors', JSON.stringify(R.errors));
 if (R.cpu) log('cpu st gemm', JSON.stringify(R.cpu.st.gemm), 'mt', R.cpu.mt.gemm.total.toFixed(1), 'read', R.cpu.st.readGBs.toFixed(1), R.cpu.mt.read.total.toFixed(1), 'scaling', R.cpu.mt.scaling.toFixed(2));
@@ -82,6 +85,11 @@ for (const [id, a] of Object.entries(R.audio || {})) {
   log(`audio ${id}: clip ${a.clip.latency.median.toFixed(1)} ms (RTF ${a.clip.rtf.toFixed(4)}), window ${a.window.latency.median.toFixed(1)} ms (duty ${(a.window.duty * 100).toFixed(2)}%), threads ${a.threads}`);
   log(`audio ${id} top5: ${a.pred.map((p) => `${p.label}:${p.score.toFixed(2)}`).join(' | ')}; eco: ${a.eco.map((e) => e.label).join(', ')}`);
 }
+if (R.soundscape) {
+  const q = R.soundscape;
+  log(`soundscape: ${q.latency.median.toFixed(1)} ms per 10 s (duty ${(q.duty * 100).toFixed(3)}%); birds NDSI ${q.birds.ndsi.toFixed(2)} ACI ${q.birds.aci.toFixed(0)}; engine NDSI ${q.noise.ndsi.toFixed(2)} ACI ${q.noise.aci.toFixed(0)}`);
+}
+log('roles:', await page.$eval('.roles', (e) => e.innerText.replace(/\n+/g, ' | ')).catch(() => '(none)'));
 if (R.sensorAi) {
   const h = R.sensorAi.har;
   log(`sensor AI: feat ${h.featUs.toFixed(1)} us, RF ${h.inferUs.toFixed(1)} us, steps ${h.stepUs.toFixed(1)} us per window; train ${h.trainMs.toFixed(0)} ms (${h.trainWindows} windows), duty ${(h.duty * 100).toFixed(4)}%, synthetic acc ${(h.accSynthetic * 100).toFixed(0)}%; GPS ${R.sensorAi.gps.points} pts Kalman ${R.sensorAi.gps.kalmanMs.toFixed(1)} ms DP ${R.sensorAi.gps.dpMs.toFixed(1)} ms kept ${R.sensorAi.gps.keptPoints}`);
@@ -145,13 +153,55 @@ await runLiveTest('gps', async () => {
   const timer = setInterval(() => { i++; page.setGeolocation({ latitude: -2.75 + i * 0.00002, longitude: 111.7, accuracy: 6 + (i % 3) }).catch(() => {}); }, 1000);
   return () => clearInterval(timer);
 });
+// Listening station: indices mode with a 2 s interval against the fake microphone
+await page.evaluate(() => {
+  const s = document.getElementById('st-interval');
+  s.append(new Option('2', '2'));
+  s.value = '2';
+  document.getElementById('st-mode').value = 'indices';
+});
+await page.click(`${liveCard('station')} .live-start`);
+await page.waitForSelector(`${liveCard('station')} .consent`, { timeout: 5000 });
+log('station consent:', await page.$eval(`${liveCard('station')} .consent`, (e) => e.innerText.replace(/\n+/g, ' | ').slice(0, 150)));
+await page.click(`${liveCard('station')} .consent .btn-agree`);
+await new Promise((r) => setTimeout(r, 11000));
+log('station status:', await page.$eval(`${liveCard('station')} .live-status`, (e) => e.textContent));
+log('station table rows:', await page.$$eval(`${liveCard('station')} .station-log tbody tr`, (r) => r.length));
+await page.click(`${liveCard('station')} .live-stop`);
+await page.waitForFunction((sel) => document.querySelector(`${sel} .live-result`)?.textContent, { timeout: 10000 }, liveCard('station'));
+log('station result:', await page.$eval(`${liveCard('station')} .live-result`, (e) => e.textContent));
+log('station csv:', await page.evaluate(async () => {
+  const { logToCsv, loadLog } = await import('/js/station.js');
+  const csv = logToCsv(loadLog());
+  return `${csv.split('\n').length} lines, header ${csv.split('\n')[0].slice(0, 60)}...`;
+}));
+
+// Microcontroller protocol: parse sample lines as a board would print them
+log('mcu:', await page.evaluate(async () => {
+  const { parseLine, summarizeMcu } = await import('/js/serial.js');
+  const lines = [
+    'I (312) boot: ESP-IDF bootloader',
+    '{"pct":1,"type":"hello","board":"Test board","chip":"ESP32-S3","mhz":240,"ram_kb":512,"flash_kb":8192,"fw":"t 0.1"}',
+    '{"pct":1,"type":"bench","name":"gemm_f32","variant":"scalar","value":0.25,"unit":"GFLOPS","threads":1}',
+    '{"pct":1,"type":"model","name":"bird-tiny","latency_ms":20,"ram_kb":96,"flash_kb":14}',
+    '{"pct":1,"type":"power","mA":50,"V":5}',
+    '{"pct":1,"type":"done"}',
+  ];
+  const res = summarizeMcu(lines.map(parseLine).filter(Boolean));
+  window.permacomptest.state.R.mcu = res;
+  window.permacomptest.render();
+  const sec = [...document.querySelectorAll('#resBody section.res')].find((x) => /Test board/.test(x.textContent));
+  return `${res.bench.length} bench, ${res.models.length} model, ${res.power.mW} mW, ${res.models[0].mJ} mJ | ${sec ? sec.innerText.replace(/\n+/g, ' | ').slice(0, 220) : 'no section'}`;
+}));
+
 const leak = await page.evaluate(async () => {
   const { buildReport } = await import('/js/report.js');
   const json = JSON.stringify(buildReport(window.permacomptest.state.R, '', 'test'));
   return { lat: /"lat"|latitude|-2\.75/.test(json), live: Object.keys(window.permacomptest.state.R.live || {}) };
 });
 log('report has coordinates:', leak.lat, '| live keys:', leak.live.join(','));
-log('capability map (sensor part):\n' + await page.$$eval('.cap-group', (gs) => gs.map((g) => g.innerText).filter((x) => /Sensor|Camera|camera/.test(x)).join('\n---\n')));
+log('capability map (sensor part):\n' + await page.$$eval('.cap-group', (gs) => gs.map((g) => g.innerText).filter((x) => /Sensor|Camera|camera|Sound/.test(x)).join('\n---\n')));
+log('roles after live tests:', await page.$eval('.roles', (e) => e.innerText.replace(/\n+/g, ' | ')).catch(() => '(none)'));
 await page.screenshot({ path: `${out}/03c-live-section.png`, clip: await page.$eval('#live', (e) => { const r = e.getBoundingClientRect(); return { x: 0, y: r.top + window.scrollY, width: 390, height: Math.min(2400, r.height) }; }), captureBeyondViewport: true });
 
 // Share link round trip

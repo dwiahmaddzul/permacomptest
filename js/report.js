@@ -19,7 +19,9 @@ export function buildReport(R, label, version) {
     sustain: R.sustain || null,
     vision: R.vision || null,
     audio: R.audio && Object.keys(R.audio).length ? R.audio : null,
+    soundscape: R.soundscape || null,
     sensorAi: R.sensorAi || null,
+    mcu: R.mcu || null,
     live: R.live && Object.keys(R.live).length ? R.live : null,
     llm: R.llm || [],
     vlm: R.vlm || [],
@@ -56,6 +58,11 @@ export function summaryText(report, items, t, lang) {
   for (const a of Object.values(report.audio || {})) {
     L.push(`${a.name}: ${lang === 'id' ? 'klip 10 dtk' : '10 s clip'} ${fmtMs(a.clip.latency.median, lang)} (RTF ${fmt3(a.clip.rtf, lang)}), ${lang === 'id' ? 'beban mendengar terus' : 'nonstop listening load'} ${fmt(a.window.duty * 100, lang, 1)}%`);
   }
+  const ss = report.soundscape;
+  if (ss) L.push(`${lang === 'id' ? 'Indeks soundscape' : 'Soundscape indices'}: ${fmtMs(ss.latency.median, lang)} / 10 s (${fmt(ss.duty * 100, lang, 2)}% CPU)`);
+  const st = report.live?.station;
+  if (st?.ok) L.push(`${lang === 'id' ? 'Stasiun dengar' : 'Listening station'}: ${fmt(st.hours, lang, 1)} h${Number.isFinite(st.drainPerHour) ? `, ${fmt(st.drainPerHour, lang, 1)}%/h` : ''}`);
+  if (report.mcu?.board) L.push(`MCU: ${report.mcu.board.name}, ${report.mcu.bench.length} ${lang === 'id' ? 'hasil' : 'results'}`);
   const h = report.sensorAi?.har;
   if (h) L.push(`${lang === 'id' ? 'AI sensor' : 'Sensor AI'}: ${fmt(h.perWindowUs, lang, 0)} µs/${lang === 'id' ? 'jendela' : 'window'}, ${lang === 'id' ? 'latih' : 'train'} RF ${fmtMs(h.trainMs, lang)}`);
   const lv = report.live || {};

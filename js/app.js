@@ -8,7 +8,10 @@ import { AUDIO_MODELS, runAudioModel, recordMic, classifySamples } from './audio
 import { LLM_MODELS, VLM_MODELS, WLLAMA_WASM_WIRE, WLLAMA_COMPAT_WIRE, runLlm, runVlm, stopLlm, cachedModels, cachedVlm, clearCachedModels, defaultThreads, customModel } from './llm.js';
 import { runSensorAi, runMotionLive, runGpsLive, requestMotionPermission } from './sensors.js';
 import { runCameraLive } from './camera.js';
-import { capabilityMap, verdicts, estimates } from './verdict.js';
+import { runSoundscape } from './soundscape.js';
+import { ListeningStation, loadLog, clearLog, summarizeLog, logToCsv } from './station.js';
+import { readBoard, serialSupported } from './serial.js';
+import { capabilityMap, verdicts, estimates, secondLife } from './verdict.js';
 import { buildReport, downloadJson, summaryText, encodeShare, decodeShare, copyText, fmtDate } from './report.js';
 import { lineChart, barChart } from './chart.js';
 
@@ -36,7 +39,7 @@ function grab() {
     'share', 'label', 'btnJson', 'btnCopy', 'btnLink', 'shareMsg', 'storageUse', 'btnClear', 'langBtn']) ui[id] = document.getElementById(id);
   ui.t = {
     cpu: $('#t-cpu'), sustain: $('#t-sustain'), cls: $('#t-cls'), det: $('#t-det'), pose: $('#t-pose'), seg: $('#t-seg'),
-    audio: $('#t-audio'), sensor: $('#t-sensor'), llm: $('#t-llm'), vlm: $('#t-vlm'),
+    audio: $('#t-audio'), soundscape: $('#t-soundscape'), sensor: $('#t-sensor'), llm: $('#t-llm'), vlm: $('#t-vlm'),
   };
   ui.o = {
     susSec: $('#o-sus-sec'), det11: $('#o-det-11'), audioBig: $('#o-audio-big'), llmModel: $('#o-llm-model'), llmGpu: $('#o-llm-gpu'),
@@ -102,7 +105,7 @@ function lcdVerdict(R) {
     return '';
   };
   // The LCD only has room for measured numbers; estimates stay in the capability map.
-  const rows = capabilityMap(R, t, L).filter((r) => r.status !== 'none' && r.basis === 'measured' && !['cpu', 'rag', 'sensorai', 'motion', 'gps'].includes(r.key) && r.value != null);
+  const rows = capabilityMap(R, t, L).filter((r) => r.status !== 'none' && r.basis === 'measured' && !['cpu', 'rag', 'sensorai', 'motion', 'gps', 'soundscape', 'station'].includes(r.key) && r.value != null);
   const out = [];
   if (R.cpu) out.push([`${ICON.good} f32`, `${fmt3(R.cpu.mt.gemm.total, L)} GFLOPS`]);
   for (const r of rows) {
@@ -171,6 +174,7 @@ function estimateSeconds(sel) {
   if (sel.seg) s += q ? 12 : 35;
   if (sel.audio) s += (q ? 6 : 15) * (sel.audioBig ? 2 : 1);
   if (sel.sensor) s += q ? 3 : 6;
+  if (sel.soundscape) s += q ? 2 : 4;
   if (sel.llm) s += (q ? 30 : 60) * (sel.gpu ? 2 : 1);
   if (sel.vlm) s += 45;
   return s;
@@ -215,6 +219,7 @@ function updateMeta() {
   const audNeed = aud.reduce((a, id) => a + (state.cached.audio[id] ? 0 : AUDIO_MODELS[id].wire), 0);
   meta('audio', [audNeed ? t('size.dl', { size: fmtBytes(audNeed + ortBytes, L) }) : t('size.cached'), t('dur.sec', { n: (quick ? 6 : 15) * aud.length })]);
   meta('sensor', [t('size.none'), t('dur.sec', { n: quick ? 3 : 6 })]);
+  meta('soundscape', [t('size.none'), t('dur.sec', { n: quick ? 2 : 4 })]);
   const m = selectedLlmModel();
   const engine = state.cached.wllama ? 0 : (isSafariLike() ? WLLAMA_COMPAT_WIRE : WLLAMA_WASM_WIRE);
   const modelBytes = m.id !== 'custom' && state.cached.llm[m.id] ? 0 : (m.bytes || 0);
@@ -262,12 +267,16 @@ async function refreshLlmCache() {
 // ------------------------------------------------------------------ presets
 // Quick: a basic check without language models. Pro: everything, multimodal included.
 const PRESETS = {
+  lite: {
+    t: { cpu: true, sustain: false, cls: false, det: false, pose: false, seg: false, audio: false, soundscape: true, sensor: true, llm: false, vlm: false },
+    o: { det11: false, audioBig: false, quick: true }, susSec: null,
+  },
   quick: {
-    t: { cpu: true, sustain: false, cls: true, det: true, pose: false, seg: false, audio: true, sensor: true, llm: false, vlm: false },
+    t: { cpu: true, sustain: false, cls: true, det: true, pose: false, seg: false, audio: true, soundscape: true, sensor: true, llm: false, vlm: false },
     o: { det11: false, audioBig: false, quick: true }, susSec: null,
   },
   pro: {
-    t: { cpu: true, sustain: true, cls: true, det: true, pose: true, seg: true, audio: true, sensor: true, llm: true, vlm: true },
+    t: { cpu: true, sustain: true, cls: true, det: true, pose: true, seg: true, audio: true, soundscape: true, sensor: true, llm: true, vlm: true },
     o: { det11: true, audioBig: true, quick: false }, susSec: '60',
   },
 };
@@ -315,6 +324,7 @@ function selection() {
     seg: ui.t.seg.checked && !ui.t.seg.disabled,
     audio: ui.t.audio.checked && !ui.t.audio.disabled,
     sensor: ui.t.sensor.checked,
+    soundscape: ui.t.soundscape.checked,
     llm: ui.t.llm.checked && !ui.t.llm.disabled,
     vlm: ui.t.vlm.checked && !ui.t.vlm.disabled,
     det11: ui.o.det11.checked,
@@ -419,6 +429,16 @@ function planSteps(sel, R) {
     steps.push(audioStep('efficientat-mn04'));
     if (sel.audioBig) steps.push(audioStep('efficientat-mn10'));
   }
+  if (sel.soundscape) {
+    steps.push({
+      id: 'soundscape', name: t('test.soundscape'),
+      run: async (progress) => {
+        lcdStep(t('step.soundscape'));
+        progress(0.2);
+        R.soundscape = await runSoundscape({ quick, signal: state.abort.signal });
+      },
+    });
+  }
   if (sel.sensor) {
     steps.push({
       id: 'sensor', name: t('test.sensor'),
@@ -512,7 +532,8 @@ async function runAll() {
   const sel = selection();
   // Live test results (camera, motion, location) belong to this device and stay.
   const keepLive = state.R?.live && !state.shared ? state.R.live : {};
-  const R = { device: state.device, quick: sel.quick, vision: {}, audio: {}, llm: [], vlm: [], live: keepLive, errors: [], hidden: document.hidden };
+  const keepMcu = state.R?.mcu && !state.shared ? state.R.mcu : null;
+  const R = { device: state.device, quick: sel.quick, vision: {}, audio: {}, llm: [], vlm: [], live: keepLive, mcu: keepMcu, errors: [], hidden: document.hidden };
   state.mic = {};
   state.R = R;
   state.shared = null;
@@ -566,7 +587,7 @@ async function runAll() {
     ui.startBtn.hidden = false;
     ui.stopBtn.hidden = true;
     ui.startBtn.textContent = t('btn.again');
-    for (const c of document.querySelectorAll('.tests input, .tests select, .tests .mode, .live-start')) c.disabled = false;
+    for (const c of document.querySelectorAll('.tests input, .tests select, .tests .mode, .live-start')) c.disabled = c.dataset.unsupported === '1';
     setProgress(null);
     lcdStatus(state.stop ? t('lcd.stopped') : t('lcd.done'));
     lcdVerdict(R);
@@ -580,6 +601,7 @@ async function runAll() {
 
 function stopAll() {
   state.liveAbort?.abort();
+  state.station?.stop();
   state.stop = true;
   state.abort?.abort();
   stopAllCpu();
@@ -913,6 +935,7 @@ function liveText(key, r) {
       noise: r.noise != null ? fmt(r.noise, L, 3) : '?', steps: r.steps,
     });
   }
+  if (key === 'station') return stationText(r);
   if (key === 'gps') {
     return t('live.gps.res', {
       s: fmt(r.ttffMs / 1000, L, 1), m: fmt(r.accMedian, L, 0), best: fmt(r.accBest, L, 0), n: r.fixes,
@@ -922,7 +945,7 @@ function liveText(key, r) {
   return '';
 }
 
-const LIVE_TITLES = { camera: 'live.cam', motion: 'live.motion', gps: 'live.gps' };
+const LIVE_TITLES = { station: 'live.station', camera: 'live.cam', motion: 'live.motion', gps: 'live.gps' };
 
 function renderLive(R) {
   const keys = Object.keys(R.live || {}).filter((k) => LIVE_TITLES[k]);
@@ -947,6 +970,8 @@ function consentBox(keys, onAgree, onCancel) {
 }
 
 const CONSENT = {
+  station: ['live.station.c1', 'live.station.c2', 'live.station.c3'],
+  mcu: ['live.mcu.c1', 'live.mcu.c2', 'live.mcu.c3'],
   camera: ['live.cam.c1', 'live.cam.c2', 'live.cam.c3', 'live.cam.c4'],
   motion: ['live.motion.c1', 'live.motion.c2', 'live.motion.c3'],
   gps: ['live.gps.c1', 'live.gps.c2', 'live.gps.c3'],
@@ -961,7 +986,7 @@ function liveEls(card) {
 }
 
 function setLiveButtons() {
-  for (const b of document.querySelectorAll('.live-start')) b.disabled = state.running || !!state.liveRunning;
+  for (const b of document.querySelectorAll('.live-start')) b.disabled = state.running || !!state.liveRunning || b.dataset.unsupported === '1';
   if (!state.running) updateMeta();
 }
 
@@ -1058,9 +1083,262 @@ function setupLive() {
       if (state.running || state.liveRunning) { e.status.textContent = t('live.busy'); return; }
       e.start.hidden = true;
       e.status.textContent = '';
-      e.slot.replaceChildren(consentBox(CONSENT[key], () => runLive(key, card), () => { e.start.hidden = false; e.start.focus(); }));
+      const go = key === 'station' ? () => runStation(card) : key === 'mcu' ? () => runMcu(card) : () => runLive(key, card);
+      e.slot.replaceChildren(consentBox(CONSENT[key], go, () => { e.start.hidden = false; e.start.focus(); }));
     });
   }
+  setupStationTools();
+  if (!serialSupported()) {
+    const e = liveEls(document.querySelector('.live-card[data-live="mcu"]'));
+    e.start.disabled = true;
+    e.start.dataset.unsupported = '1';
+    e.status.textContent = t('live.mcu.unsupported');
+  }
+}
+
+// ------------------------------------------------------------------ listening station
+function stationText(r) {
+  if (!r) return '';
+  const L = lang();
+  const mins = r.hours * 60;
+  const dur = mins < 1 ? t('live.station.underMinute') : r.hours < 1 ? t('live.station.minutes', { n: Math.round(mins) }) : t('live.station.hours', { n: fmt(r.hours, L, r.hours < 10 ? 1 : 0) });
+  const vars = { n: r.entries, dur, gaps: r.gaps, ms: r.medianMs != null ? fmtMs(r.medianMs, L) : '?' };
+  let s;
+  if (Number.isFinite(r.drainPerHour)) s = t('live.station.summary', { ...vars, drain: fmt(r.drainPerHour, L, 1) });
+  else if (r.battState === 'charging') s = t('live.station.summaryCharging', vars);
+  else if (r.battState === 'short') s = t('live.station.summaryShort', vars);
+  else s = t('live.station.summaryNoBatt', vars);
+  const eco = Object.entries(r.eco || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} (${v})`);
+  if (eco.length) s += t('live.station.eco', { list: eco.join(', ') });
+  return s;
+}
+
+function lastSession(log) {
+  let i = log.length - 1;
+  while (i >= 0 && log[i].type !== 'start') i--;
+  return i >= 0 ? log.slice(i) : log;
+}
+
+function stationCard() { return document.querySelector('.live-card[data-live="station"]'); }
+
+function refreshStationTools() {
+  const card = stationCard();
+  const log = loadLog();
+  const tools = card.querySelector('.station-tools');
+  tools.hidden = !log.length;
+  card.querySelector('.st-saved').textContent = log.length ? t('live.station.saved', { n: log.length }) : '';
+  const e = liveEls(card);
+  if (!state.station && log.length && !e.result.textContent) {
+    const sum = summarizeLog(lastSession(log));
+    if (sum) e.result.textContent = stationText(sum);
+  }
+}
+
+function setupStationTools() {
+  const card = stationCard();
+  card.querySelector('.st-export').addEventListener('click', () => {
+    const blob = new Blob([logToCsv(loadLog())], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `permacomptest-station-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`;
+    document.body.append(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  });
+  const clearBtn = card.querySelector('.st-clear');
+  clearBtn.addEventListener('click', () => {
+    if (clearBtn.dataset.armed !== '1') {
+      clearBtn.dataset.armed = '1';
+      clearBtn.textContent = t('live.station.clearConfirm');
+      setTimeout(() => { clearBtn.dataset.armed = ''; clearBtn.textContent = t('live.station.clear'); }, 4000);
+      return;
+    }
+    clearBtn.dataset.armed = '';
+    clearBtn.textContent = t('live.station.clear');
+    clearLog();
+    liveEls(card).result.textContent = t('live.station.cleared');
+    refreshStationTools();
+  });
+  refreshStationTools();
+}
+
+function stationOptionsText() {
+  for (const o of document.querySelectorAll('#st-interval option')) {
+    const n = Number(o.value);
+    o.textContent = n >= 60 && n % 60 === 0 ? t('live.station.everyMin', { n: n / 60 }) : t('live.station.every', { n });
+  }
+}
+
+function renderStationLog(card, log) {
+  const box = card.querySelector('.station-log');
+  const rows = log.filter((x) => x.type === 'entry').slice(-8).reverse();
+  box.hidden = !rows.length;
+  if (!rows.length) return;
+  const L = lang();
+  box.replaceChildren(table(
+    [t('live.station.col.time'), 'NDSI', 'ACI', t('live.station.col.label'), t('live.station.col.batt')],
+    rows.map((x) => [
+      new Date(x.t).toLocaleTimeString(L === 'id' ? 'id-ID' : 'en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      fmt(x.ndsi, L, 2), fmt(x.aci, L, 0), x.top ? `${x.top} ${fmt(x.topScore * 100, L, 0)}%` : '', x.batt != null ? `${x.batt}%` : '',
+    ])));
+}
+
+async function runStation(card) {
+  const e = liveEls(card);
+  if (state.running || state.liveRunning) { e.status.textContent = t('live.busy'); return; }
+  const mode = $('#st-mode').value;
+  const interval = Number($('#st-interval').value) || 60;
+  const L = lang();
+  const st = new ListeningStation({
+    mode, intervalSec: interval, windowSec: 5,
+    threads: state.device?.coi ? defaultThreads() : 1,
+    onEntry: (x) => {
+      if (x.type === 'gap') { e.status.textContent = t('live.station.gap', { s: x.gapSec }); return; }
+      const label = x.top ? `, ${x.top}` : '';
+      e.status.textContent = t('live.station.status', {
+        since: new Date(st.started).toLocaleTimeString(L === 'id' ? 'id-ID' : 'en-GB', { hour: '2-digit', minute: '2-digit' }),
+        n: lastSession(st.log).filter((y) => y.type === 'entry').length, ndsi: fmt(x.ndsi, L, 2), label,
+      });
+      renderStationLog(card, lastSession(st.log));
+    },
+    onStatus: (s, err) => { if (s === 'error') console.warn('[pct] station', err); },
+  });
+  state.liveRunning = 'station';
+  state.station = st;
+  setLiveButtons();
+  e.start.hidden = true;
+  e.result.textContent = '';
+  for (const c of card.querySelectorAll('.live-opts select')) c.disabled = true;
+  const finish = async (err) => {
+    await st.stop();
+    const sum = summarizeLog(lastSession(st.log));
+    const R = ensureOwnResults();
+    if (err) R.live.station = { ok: false, error: err };
+    else if (sum) R.live.station = { ok: true, mode, interval, ...sum };
+    e.status.textContent = '';
+    e.result.textContent = err ? liveText('station', R.live.station) : stationText(sum);
+    e.start.hidden = false;
+    e.start.textContent = t('live.again');
+    e.stop.hidden = true;
+    for (const c of card.querySelectorAll('.live-opts select')) c.disabled = false;
+    state.station = null;
+    state.liveRunning = null;
+    setLiveButtons();
+    refreshStationTools();
+    lcdVerdict(R);
+    renderResults();
+    ui.share.hidden = false;
+  };
+  e.stop.hidden = false;
+  e.stop.onclick = () => finish(null);
+  try {
+    await st.start();
+    e.status.textContent = t('live.station.waiting', { s: interval });
+  } catch (err) {
+    const n = err?.name;
+    await finish(n === 'NotAllowedError' || n === 'SecurityError' ? 'denied' : n === 'NotFoundError' ? 'unavailable' : 'other');
+  }
+}
+
+// ------------------------------------------------------------------ microcontroller board
+async function runMcu(card) {
+  const e = liveEls(card);
+  if (state.running || state.liveRunning) { e.status.textContent = t('live.busy'); return; }
+  state.liveRunning = 'mcu';
+  setLiveButtons();
+  const ac = new AbortController();
+  state.liveAbort = ac;
+  e.start.hidden = true;
+  e.stop.hidden = false;
+  e.stop.onclick = () => ac.abort();
+  e.result.textContent = '';
+  let res = null;
+  let n = 0;
+  try {
+    res = await readBoard({
+      seconds: 60, signal: ac.signal,
+      onMessage: (_m, s) => { n++; e.status.textContent = t('live.mcu.reading', { n, s: Math.round(s) }); },
+    });
+  } catch (err) {
+    if (err?.name !== 'NotFoundError') e.result.textContent = t('live.err.other', { msg: errText(err) });
+    console.warn('[pct] board', err);
+  }
+  if (res) {
+    if (!res.bench.length && !res.models.length && !res.board) e.result.textContent = t('live.mcu.none');
+    else {
+      const R = ensureOwnResults();
+      R.mcu = res;
+      const L = lang();
+      e.result.textContent = t('live.mcu.res', {
+        board: res.board?.name || '?', n: res.bench.length, m: res.models.length,
+        power: res.power?.mW != null ? t('live.mcu.power', { mw: fmt(res.power.mW, L, 0) }) : '',
+      });
+      renderResults();
+      ui.share.hidden = false;
+    }
+  }
+  e.status.textContent = '';
+  e.start.hidden = false;
+  e.stop.hidden = true;
+  state.liveRunning = null;
+  state.liveAbort = null;
+  setLiveButtons();
+}
+
+function renderSoundscape(R) {
+  const s = R.soundscape;
+  if (!s) return null;
+  const L = lang();
+  const pct = s.duty * 100;
+  return section(t('res.soundscape'),
+    el('p', { class: 'hint', text: t('res.soundscape.note') }),
+    el('dl', { class: 'stats' },
+      stat(t('res.soundscape.time'), fmtMs(s.latency.median, L)),
+      stat(t('res.soundscape.duty'), `${fmt(pct, L, pct < 1 ? 2 : 1)}%`)),
+    table([t('res.col.test'), 'NDSI', 'ACI'], [
+      [t('res.soundscape.birds'), fmt(s.birds.ndsi, L, 2), fmt(s.birds.aci, L, 0)],
+      [t('res.soundscape.noise'), fmt(s.noise.ndsi, L, 2), fmt(s.noise.aci, L, 0)],
+    ]));
+}
+
+function renderRoles(R) {
+  const rows = capabilityMap(R, t, lang());
+  if (!rows.some((r) => r.status !== 'none' && r.key !== 'cpu')) return null;
+  const { roles, avoid } = secondLife(R, t, lang());
+  return el('section', { class: 'res roles', 'aria-labelledby': 'role-h' },
+    el('h3', { id: 'role-h', text: t('role.title') }),
+    el('p', { class: 'hint', text: t('role.note') }),
+    el('ol', { class: 'role-list' }, roles.map((r) => el('li', { class: `role role-${r.key}` },
+      el('strong', { text: t(`role.${r.key}`) }), el('span', { text: r.why })))),
+    avoid.length ? el('div', { class: 'avoid' },
+      el('h4', { text: t('avoid.title') }),
+      el('ul', {}, avoid.map((a) => el('li', { text: a.why })))) : null);
+}
+
+function renderMcu(R) {
+  const m = R.mcu;
+  if (!m) return null;
+  const L = lang();
+  const kids = [];
+  if (m.bench.length) {
+    kids.push(table([t('res.mcu.bench'), t('res.mcu.value')], m.bench.map((b) => [
+      [b.name, b.variant].filter(Boolean).join(', '), `${fmt3(b.value, L)} ${b.unit}`])));
+  }
+  if (m.models.length) {
+    kids.push(table([t('res.mcu.model'), t('res.mcu.latency'), t('res.mcu.mem'), t('res.mcu.energy')], m.models.map((d) => [
+      d.name, d.ms != null ? fmtMs(d.ms, L) : '', [d.ramKB != null ? `${fmt(d.ramKB, L, 0)} KB` : '?', d.flashKB != null ? `${fmt(d.flashKB, L, 0)} KB` : '?'].join(' / '),
+      d.mJ != null ? `${fmt3(d.mJ, L)} mJ` : '',
+    ])));
+  }
+  if (m.power) kids.push(el('p', { class: 'hint', text: t('res.mcu.power', { mw: m.power.mW != null ? fmt(m.power.mW, L, 0) : '?', n: m.power.samples }) }));
+  const g = m.bench.find((b) => /gemm/i.test(b.name) && /GFLOPS/i.test(b.unit) && (!b.threads || b.threads === 1));
+  if (g && R.cpu && g.value > 0) {
+    const mine = Math.max(...Object.values(R.cpu.st.gemm));
+    kids.push(el('p', { class: 'hint', text: t('res.mcu.compare', { x: fmt3(mine / g.value, L) }) }));
+  }
+  const b = m.board;
+  const name = b ? [b.name, b.chip, b.mhz ? `${b.mhz} MHz` : null].filter(Boolean).join(', ') : '?';
+  return section(t('res.mcu', { board: name }), ...kids);
 }
 
 function renderEstimates(R) {
@@ -1080,7 +1358,7 @@ function renderErrors(R) {
 function renderResults() {
   const R = current();
   if (!R) return;
-  const parts = [renderCapability(R), renderErrors(R), renderCpu(R), ...renderVision(R), ...renderAudio(R), renderSensorAi(R), renderLive(R), ...renderLlm(R), ...renderVlm(R), renderSustain(R), renderEstimates(R)].filter(Boolean);
+  const parts = [renderCapability(R), renderRoles(R), renderErrors(R), renderCpu(R), ...renderVision(R), ...renderAudio(R), renderSoundscape(R), renderSensorAi(R), renderLive(R), renderMcu(R), ...renderLlm(R), ...renderVlm(R), renderSustain(R), renderEstimates(R)].filter(Boolean);
   if (!parts.length) {
     ui.resBody.replaceChildren(el('p', { class: 'empty', text: t('res.empty') }));
     return;
@@ -1089,7 +1367,7 @@ function renderResults() {
 }
 
 function hasResults(R) {
-  return !!(R && (R.cpu || R.sustain || R.sensorAi || Object.keys(R.live || {}).length || Object.keys(R.vision || {}).length || Object.keys(R.audio || {}).length || (R.llm || []).length || (R.vlm || []).length));
+  return !!(R && (R.cpu || R.sustain || R.sensorAi || R.soundscape || R.mcu || Object.keys(R.live || {}).length || Object.keys(R.vision || {}).length || Object.keys(R.audio || {}).length || (R.llm || []).length || (R.vlm || []).length));
 }
 
 // ------------------------------------------------------------------ share
@@ -1117,7 +1395,7 @@ async function shareLink() {
 }
 
 function reportToR(rep) {
-  return { device: rep.device, cpu: rep.cpu, wasmMemMB: rep.wasmMemoryMB, sustain: rep.sustain, vision: rep.vision || {}, audio: rep.audio || {}, sensorAi: rep.sensorAi || null, live: rep.live || {}, llm: rep.llm || [], vlm: rep.vlm || [], errors: [], quick: rep.quick, hidden: rep.hiddenDuringRun };
+  return { device: rep.device, cpu: rep.cpu, wasmMemMB: rep.wasmMemoryMB, sustain: rep.sustain, vision: rep.vision || {}, audio: rep.audio || {}, sensorAi: rep.sensorAi || null, soundscape: rep.soundscape || null, mcu: rep.mcu || null, live: rep.live || {}, llm: rep.llm || [], vlm: rep.vlm || [], errors: [], quick: rep.quick, hidden: rep.hiddenDuringRun };
 }
 
 async function openShared(code) {
@@ -1176,6 +1454,7 @@ function applyLang() {
   applyStatic();
   ui.startBtn.textContent = state.R ? t('btn.again') : t('btn.start');
   for (const o of ui.o.susSec.options) o.textContent = t('opt.seconds', { n: o.value });
+  stationOptionsText();
   ui.o.susSec.setAttribute('aria-label', t('test.sustain'));
   buildModelSelect();
   updateMeta();
@@ -1255,7 +1534,7 @@ async function boot() {
   if (m) await openShared(m[1]);
 
   // Expose for automated tests and curious people.
-  window.permacomptest = { state, runAll, stopAll, version: VERSION };
+  window.permacomptest = { state, runAll, stopAll, render: renderResults, version: VERSION };
   document.documentElement.classList.add('ready');
 }
 

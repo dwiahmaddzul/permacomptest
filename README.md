@@ -25,11 +25,12 @@ with no install, no account and no server-side processing.
 > di perangkat, tidak ada data yang dikirim ke server. Antarmuka tersedia dalam
 > Bahasa Indonesia dan English.
 
-## Two modes
+## Three modes
 
 | Mode | Tests | Download | Time on a mid-range phone |
 |---|---|---|---|
-| **Quick** (Cepat) | CPU, image classification, object detection, sound (EfficientAT mn04), sensor AI, short repetitions | about 25 MB, once | about a minute |
+| **Lite** (Hemat) | CPU, soundscape indices, sensor AI: nothing that needs a model | none beyond the page | under a minute |
+| **Quick** (Cepat) | CPU, image classification, object detection, sound (EfficientAT mn04), soundscape indices, sensor AI, short repetitions | about 25 MB, once | about a minute |
 | **Pro** | everything automatic: adds YOLO11n, body pose, segmentation, the larger sound model, a language model (plus a WebGPU run where available), the vision-language model and 60 s of heat endurance, with full repetitions | about 500 MB, once | several minutes plus downloads |
 
 Download sizes are what actually travels: GitHub Pages serves the runtimes and
@@ -52,6 +53,7 @@ not slow the other tests.
 | Sound and bioacoustics | [EfficientAT](https://github.com/fschmid56/EfficientAT) MobileNetV3 taggers (mn04, optionally mn10), 527 AudioSet classes, log-mel front-end inside the ONNX graph | time for a 10 s clip and real-time factor, time for a 1 s window and the CPU duty cycle of nonstop listening, top-5 and ecological classes (birds, insects, frogs, chainsaw, gunshot, rain) on a synthetic dawn chorus, and an optional 5 s microphone try-out |
 | Language model | llama.cpp via [wllama](https://github.com/ngxson/wllama): SmolLM2 135M, LFM2 350M, Qwen2.5 0.5B, LFM2.5 1.2B, or any GGUF URL | prompt processing (pp) and generation (tg) speed in tokens/s, timed by llama.cpp itself, optional WebGPU run, a sample answer |
 | Image to text (VLM, beta) | SmolVLM 256M Instruct (Q8_0 model + projector) via wllama | total time to describe the test photo, image and prompt reading time, writing speed, the answer |
+| Soundscape indices | ACI (Pieretti et al. 2011) and NDSI (Kasten et al. 2012) in plain JavaScript with the soundecology defaults: no model, no download | time and CPU duty per 10 s of sound, values for a synthetic dawn chorus and an engine hum |
 | Lightweight sensor AI | "Traditional" AI on synthetic sensor data, no permission needed: 38 hand-made features per 2.56 s accelerometer window at 50 Hz (as in UCI HAR), a random forest (20 trees) trained in the page, peak-based step counting, a constant-velocity Kalman filter and Douglas-Peucker simplification for GPS tracks | time per window for features, prediction and step counting, CPU duty of nonstop 50 Hz monitoring, training time, GPS points per second |
 | Heat endurance | All-core GEMM for 30, 60 or 180 s | throughput per second, early peak vs. held performance, battery drop |
 
@@ -68,11 +70,22 @@ after **Allow and start**.
 | Camera detection and tracking | YOLO26n at 320 px on live camera frames, plus an IoU tracker with a constant-velocity guess that gives each object an ID (the idea behind SORT) | end-to-end FPS, inference and loop time, number of IDs |
 | Motion sensors | 10 s of accelerometer and gyroscope events: hold still, then walk | sample rate, interval jitter, noise floor (quietest second), gyroscope present, steps counted |
 | Location (GPS) | Waits up to 40 s for the first fix, then watches for 15 s | time to first fix, accuracy (first, best, median), update rate, median drift between fixes |
+| Listening station (field mode) | Runs until stopped: every 10 s to 5 min it listens for 5 s, computes ACI and NDSI and, if chosen, runs EfficientAT; keeps the screen awake and logs gaps when the browser pauses the page | per-line index values, top sound label, battery level; session summary with battery drain per hour; CSV export. No audio is stored |
+| Microcontroller board (beta) | Reads JSON result lines over Web Serial from a board running compatible firmware ([protocol](docs/MCU.md)); the page never writes firmware | board info, benchmark values, model latency and memory, mean power and energy per inference from a current sensor |
 
 Camera frames, motion samples and coordinates stay in memory while a test runs
 and are dropped after it; reports and share links carry only the numbers in the
 last column. The microphone try-out in the sound results uses the same consent
 step.
+
+## A second life
+
+After the capability map the page suggests up to three roles that suit the
+device (listening station, people or vehicle counter, periodic camera trap,
+motion and location logger, field-notes assistant, mini server) and always a
+data logger and relay, since almost every device has a place. It also lists
+what the device should *not* be used for, in the spirit of the permacomputing
+principle "Not Doing": use what is enough, not the heaviest thing that runs.
 
 ## Capability map
 
@@ -197,6 +210,7 @@ devices.
 - OCR, monocular depth and face detection rows in the capability map
 - Text embeddings and a small on-device RAG demo over field notes
 - WebGPU runs for the vision models, and audio or video input to multimodal models
+- Firmware for the microcontroller protocol on ESP32-S3, RP2350 and nRF52840, with the same kernels as the browser build, plus a current-sensor probe for energy per inference
 - Compass (magnetometer), ambient light and barometer rows where browsers expose them
 - A trained activity model from a public dataset (UCI HAR) next to the synthetic one
 - Energy per inference from the battery drop during long runs

@@ -116,6 +116,27 @@ export function capabilityMap(R, t, lang) {
     add('audio', 'sound', t('cap.audio'), st, `${t(`cap.audio.${k}`, { pct: fmt(pct, lang, pct < 1 ? 2 : 1) })} ${t('cap.audio.hour', { t: hour })}`, 'measured', duty, 'duty');
   } else none('audio', 'sound', t('cap.audio'));
 
+  const ss = R.soundscape;
+  if (ss) {
+    const pct = ss.duty * 100;
+    const [st, k] = ss.duty <= 0.05 ? ['good', 'always'] : ss.duty <= 0.5 ? ['good', 'ok'] : ['warn', 'slow'];
+    add('soundscape', 'sound', t('cap.soundscape'), st, t(`cap.soundscape.${k}`, { pct: fmt(pct, lang, pct < 1 ? 2 : 1) }), 'measured', ss.duty, 'duty');
+  } else none('soundscape', 'sound', t('cap.soundscape'));
+
+  // Listening station: the field result, from the battery level over a long run.
+  const stn = live.station;
+  if (stn && !stn.ok) {
+    add('station', 'sound', t('cap.station'), stn.error === 'denied' ? 'none' : 'bad', stn.error === 'denied' ? t('cap.denied') : t('cap.station.error'), stn.error === 'denied' ? 'none' : 'measured');
+  } else if (stn) {
+    const h = stn.hours || 0;
+    if (h < 0.25) add('station', 'sound', t('cap.station'), 'warn', t('cap.station.short', { m: Math.round(h * 60) }), 'measured');
+    else if (Number.isFinite(stn.drainPerHour) && stn.drainPerHour > 0) {
+      const d = stn.drainPerHour;
+      const s2 = d <= 5 ? 'good' : d <= 12 ? 'warn' : 'bad';
+      add('station', 'sound', t('cap.station'), s2, t(`cap.station.${s2}`, { h: fmt(h, lang, 1), d: fmt(d, lang, 1), life: fmt(100 / d, lang, 0) }), 'measured', d, '%/h');
+    } else add('station', 'sound', t('cap.station'), stn.gaps ? 'warn' : 'good', t(stn.battState === 'charging' ? 'cap.station.charging' : 'cap.station.nobatt', { h: fmt(h, lang, 1), gaps: stn.gaps }), 'measured');
+  } else noneLive('station', 'sound', t('cap.station'));
+
   // --- sensors and lightweight (traditional) AI
   const har = R.sensorAi?.har;
   if (har) {
@@ -215,4 +236,45 @@ export function estimates(R, t, lang) {
     }
   } else notes.push(t('est.needLlm'));
   return { rows, notes };
+}
+
+// "Second life": up to three roles this device suits, plus what it should not
+// be used for (the permacomputing "Not Doing"). Built only from the map above.
+export function secondLife(R, t, lang) {
+  const rows = capabilityMap(R, t, lang);
+  const row = (k) => rows.find((r) => r.key === k);
+  const st = (k) => row(k)?.status;
+  const good = (k) => st(k) === 'good';
+  const roles = [];
+  const avoid = [];
+
+  const au = R.audio?.['efficientat-mn04'] || R.audio?.['efficientat-mn10'];
+  if (good('audio')) roles.push({ key: 'listen', why: t('role.listen.why', { pct: fmt(au.window.duty * 100, lang, au.window.duty < 0.01 ? 2 : 1) }) });
+  else if (good('soundscape')) roles.push({ key: 'listenLite', why: t('role.listenLite.why', { pct: fmt(R.soundscape.duty * 100, lang, 2) }) });
+
+  const cam = R.live?.camera;
+  const det = R.vision?.yolo26n?.sizes?.[320];
+  if (cam?.ok && Number.isFinite(cam.fps) && cam.fps >= 3) roles.push({ key: 'counter', why: t('role.counter.why', { fps: fmt3(cam.fps, lang) }) });
+  else if (det && det.fps >= 4) roles.push({ key: 'counter', why: t('role.counter.why', { fps: fmt3(det.fps, lang) }) });
+  else if (det && det.fps >= 0.05) roles.push({ key: 'trap', why: t('role.trap.why', { sec: fmt(1 / det.fps, lang, det.fps >= 1 ? 1 : 0) }) });
+
+  const har = R.sensorAi?.har;
+  if (har && good('sensorai') && st('motion') !== 'bad') roles.push({ key: 'tracker', why: t('role.tracker.why', { pct: fmt(har.duty * 100, lang, 4) }) });
+
+  const llm = (R.llm || []).filter((l) => Number.isFinite(l.tg)).sort((a, b) => b.tg - a.tg)[0];
+  if (llm && llm.tg >= 4) roles.push({ key: 'notes', why: t('role.notes.why', { name: llm.name, tg: fmt3(llm.tg, lang) }) });
+
+  if (R.sustain && R.sustain.ratio >= 0.85 && (R.device?.cores || 0) >= 4) roles.push({ key: 'server', why: t('role.server.why', { pct: Math.round(R.sustain.ratio * 100) }) });
+
+  // Almost everything has a place: any device can keep and pass on data.
+  const top = roles.slice(0, 3);
+  top.push({ key: 'logger', why: t('role.logger.why') });
+
+  if (llm && llm.tg < 4) avoid.push({ key: 'llm', why: t('avoid.llm', { tg: fmt3(llm.tg, lang) }) });
+  if (det && det.fps < 4) avoid.push({ key: 'video', why: t('avoid.video', { fps: fmt3(det.fps, lang) }) });
+  const vlm = (R.vlm || []).find((v) => Number.isFinite(v.totalMs));
+  if (vlm && vlm.totalMs > 45000) avoid.push({ key: 'vlm', why: t('avoid.vlm', { sec: fmt(vlm.totalMs / 1000, lang, 0) }) });
+  if (au && au.window.duty > 0.5) avoid.push({ key: 'listenModel', why: t('avoid.listenModel') });
+  if (R.sustain && R.sustain.ratio < 0.65) avoid.push({ key: 'heat', why: t('avoid.heat', { pct: Math.round(R.sustain.ratio * 100) }) });
+  return { roles: top, avoid };
 }

@@ -57,6 +57,7 @@
       <h2 id="tests-h" data-i18n="picker.title">Pilih uji</h2>
       <div class="modes" role="group" aria-labelledby="mode-l">
         <span id="mode-l" class="modes-label" data-i18n="mode.title">Mode uji</span>
+        <button type="button" class="mode" data-mode="lite" aria-pressed="false"><strong data-i18n="mode.lite">Hemat</strong><span data-i18n="mode.lite.d"></span></button>
         <button type="button" class="mode" data-mode="quick" aria-pressed="true"><strong data-i18n="mode.quick">Cepat</strong><span data-i18n="mode.quick.d"></span></button>
         <button type="button" class="mode" data-mode="pro" aria-pressed="false"><strong data-i18n="mode.pro">Pro</strong><span data-i18n="mode.pro.d"></span></button>
       </div>
@@ -119,6 +120,12 @@
         <p class="test-meta" id="m-audio"></p>
       </div>
 
+      <div class="test" data-test="soundscape">
+        <label class="test-head"><input type="checkbox" id="t-soundscape" checked><span data-i18n="test.soundscape">Indeks soundscape (tanpa model)</span></label>
+        <p class="test-desc" data-i18n="test.soundscape.d"></p>
+        <p class="test-meta" id="m-soundscape"></p>
+      </div>
+
       <div class="test" data-test="sensor">
         <label class="test-head"><input type="checkbox" id="t-sensor" checked><span data-i18n="test.sensor">AI ringan untuk sensor</span></label>
         <p class="test-desc" data-i18n="test.sensor.d"></p>
@@ -152,6 +159,41 @@
     <section class="live" id="live" aria-labelledby="live-h">
       <h2 id="live-h" data-i18n="live.title">Uji langsung (perlu izin)</h2>
       <p class="note" data-i18n="live.note"></p>
+
+      <article class="live-card" data-live="station" aria-labelledby="lc-station">
+        <h3 id="lc-station" data-i18n="live.station">Stasiun dengar (mode lapangan)</h3>
+        <p class="test-desc" data-i18n="live.station.d"></p>
+        <p class="live-perm"><span data-i18n="live.needs">Perlu izin:</span> <strong data-i18n="live.station.perm">mikrofon</strong></p>
+        <div class="live-opts">
+          <label class="field"><span data-i18n="live.station.mode">Cara menganalisis</span>
+            <select id="st-mode">
+              <option value="indices" data-i18n="live.station.mode.indices">Indeks saja</option>
+              <option value="model" data-i18n="live.station.mode.model">Indeks + EfficientAT</option>
+            </select>
+          </label>
+          <label class="field"><span data-i18n="live.station.interval">Selang</span>
+            <select id="st-interval">
+              <option value="10">10</option>
+              <option value="30">30</option>
+              <option value="60" selected>60</option>
+              <option value="300">300</option>
+            </select>
+          </label>
+        </div>
+        <div class="consent-slot"></div>
+        <p class="live-status" aria-live="polite"></p>
+        <div class="live-actions">
+          <button type="button" class="btn-quiet live-start" data-i18n="live.start">Mulai uji</button>
+          <button type="button" class="btn-quiet live-stop" hidden data-i18n="live.stop">Berhenti</button>
+        </div>
+        <div class="station-log" hidden></div>
+        <p class="live-result" aria-live="polite"></p>
+        <div class="station-tools" hidden>
+          <button type="button" class="btn-quiet st-export" data-i18n="live.station.export">Ekspor CSV</button>
+          <button type="button" class="btn-quiet st-clear" data-i18n="live.station.clear">Hapus catatan</button>
+          <p class="hint st-saved"></p>
+        </div>
+      </article>
 
       <article class="live-card" data-live="camera" aria-labelledby="lc-camera">
         <h3 id="lc-camera" data-i18n="live.cam">Deteksi dan tracking dari kamera</h3>
@@ -187,6 +229,19 @@
         <h3 id="lc-gps" data-i18n="live.gps">Lokasi (GPS)</h3>
         <p class="test-desc" data-i18n="live.gps.d"></p>
         <p class="live-perm"><span data-i18n="live.needs">Perlu izin:</span> <strong data-i18n="live.gps.perm">lokasi</strong></p>
+        <div class="consent-slot"></div>
+        <p class="live-status" aria-live="polite"></p>
+        <div class="live-actions">
+          <button type="button" class="btn-quiet live-start" data-i18n="live.start">Mulai uji</button>
+          <button type="button" class="btn-quiet live-stop" hidden data-i18n="live.stop">Berhenti</button>
+        </div>
+        <p class="live-result" aria-live="polite"></p>
+      </article>
+
+      <article class="live-card" data-live="mcu" aria-labelledby="lc-mcu">
+        <h3 id="lc-mcu" data-i18n="live.mcu">Papan mikrokontroler (beta)</h3>
+        <p class="test-desc" data-i18n="live.mcu.d"></p>
+        <p class="live-perm"><span data-i18n="live.needs">Perlu izin:</span> <strong data-i18n="live.mcu.perm">port serial</strong></p>
         <div class="consent-slot"></div>
         <p class="live-status" aria-live="polite"></p>
         <div class="live-actions">
