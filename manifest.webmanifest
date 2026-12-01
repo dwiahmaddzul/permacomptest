@@ -1,0 +1,11 @@
+{
+  "name": "PermaCompTest",
+  "short_name": "PermaComp",
+  "description": "Can this phone still run AI? A WebAssembly benchmark for LLMs and object detection, run entirely in the browser.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#edf0e8",
+  "theme_color": "#272d24",
+  "icons": [{ "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

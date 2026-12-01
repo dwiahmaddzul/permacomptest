@@ -1,0 +1,22 @@
+{
+  "name": "permacomptest",
+  "version": "1.0.0",
+  "private": true,
+  "description": "In-browser WebAssembly benchmark: can this (old) phone still run local AI such as LLMs and object detection?",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "kernels": "bash kernels/build.sh",
+    "serve": "node scripts/serve.mjs",
+    "serve:plain": "node scripts/serve.mjs --no-coi",
+    "test": "node test/smoke.mjs"
+  },
+  "devDependencies": {
+    "@wllama/wllama": "4.0.0",
+    "@wllama/wllama-compat": "4.0.0",
+    "onnxruntime-web": "1.31.1",
+    "puppeteer-core": "^25.19.0",
+    "wasm-feature-detect": "1.10.1"
+  }
+}

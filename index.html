@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>PermaCompTest: masih sanggupkah HP ini menjalankan AI?</title>
+  <meta name="description" content="Uji WebAssembly di peramban: apakah HP lama masih sanggup menjalankan LLM, deteksi objek, dan klasifikasi gambar secara lokal. Browser benchmark for running local AI on old phones.">
+  <meta name="theme-color" content="#E4E9DD" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#151A13" media="(prefers-color-scheme: dark)">
+  <meta property="og:title" content="PermaCompTest">
+  <meta property="og:description" content="Can this phone still run AI? A WebAssembly benchmark for LLMs and object detection, run entirely in the browser.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    // Too old for the module code? Say so instead of showing a dead page.
+    (function () {
+      try { new Function('var a = { b: 1 }; a.c ??= a?.b; return a.c;')(); }
+      catch (e) { document.documentElement.className += ' too-old'; }
+    })();
+  </script>
+  <script src="coi.js"></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#tests" data-i18n="picker.title">Pilih uji</a>
+
+  <header class="top">
+    <a class="wordmark" href="./" aria-label="PermaCompTest">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="2.5" width="18" height="27" rx="3.5"/><rect class="mark-screen" x="10" y="6" width="12" height="12" rx="1"/><path class="mark-leaf" d="M16 25.5c0-3.4 1.8-5.6 5-6.2-.3 3.3-2.1 5.4-5 6.2Zm0 0c0-2.5-1.3-4.1-3.7-4.6.2 2.4 1.5 4 3.7 4.6Z"/></svg>
+      <span>PermaCompTest</span>
+    </a>
+    <button class="lang" id="langBtn" type="button" data-i18n="lang.switch">English</button>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="h1">
+      <h1 id="h1" data-i18n="hero.h1">Masih sanggupkah HP ini menjalankan AI?</h1>
+      <p class="lead" data-i18n="hero.lead">Uji langsung di peramban: kemampuan hitung CPU, deteksi objek, dan model bahasa kecil.</p>
+
+      <div class="device" role="group" data-i18n-label="lcd.title">
+        <div class="lcd" id="lcd">
+          <p class="lcd-status" id="lcdStatus" aria-live="polite">Membaca perangkat</p>
+          <dl class="lcd-rows" id="lcdRows"></dl>
+          <div class="lcd-meter" id="lcdMeter" hidden><span id="lcdFill"></span></div>
+        </div>
+        <div class="device-foot">
+          <button class="btn-run" id="startBtn" type="button" disabled data-i18n="btn.start">Mulai uji</button>
+          <button class="btn-stop" id="stopBtn" type="button" hidden data-i18n="btn.stop">Hentikan</button>
+        </div>
+      </div>
+      <div class="notices" id="notices" aria-live="polite"></div>
+    </section>
+
+    <section class="tests" id="tests" aria-labelledby="tests-h">
+      <h2 id="tests-h" data-i18n="picker.title">Pilih uji</h2>
+      <p class="note" data-i18n="picker.note"></p>
+
+      <div class="test" data-test="cpu">
+        <label class="test-head"><input type="checkbox" id="t-cpu" checked><span data-i18n="test.cpu">Hitung CPU</span></label>
+        <p class="test-desc" data-i18n="test.cpu.d"></p>
+        <p class="test-meta" id="m-cpu"></p>
+      </div>
+
+      <div class="test" data-test="sustain">
+        <label class="test-head"><input type="checkbox" id="t-sustain"><span data-i18n="test.sustain">Ketahanan panas</span></label>
+        <p class="test-desc" data-i18n="test.sustain.d"></p>
+        <div class="test-opts">
+          <select id="o-sus-sec" aria-label="Durasi">
+            <option value="30" selected>30</option>
+            <option value="60">60</option>
+            <option value="180">180</option>
+          </select>
+        </div>
+        <p class="test-meta" id="m-sustain"></p>
+      </div>
+
+      <div class="test" data-test="cls">
+        <label class="test-head"><input type="checkbox" id="t-cls" checked><span data-i18n="test.cls">Klasifikasi gambar</span></label>
+        <p class="test-desc" data-i18n="test.cls.d"></p>
+        <p class="test-meta" id="m-cls"></p>
+      </div>
+
+      <div class="test" data-test="det">
+        <label class="test-head"><input type="checkbox" id="t-det" checked><span data-i18n="test.det">Deteksi objek</span></label>
+        <p class="test-desc" data-i18n="test.det.d"></p>
+        <div class="test-opts">
+          <label class="check"><input type="checkbox" id="o-det-11"><span data-i18n="test.det.yolo11"></span></label>
+        </div>
+        <p class="test-meta" id="m-det"></p>
+      </div>
+
+      <div class="test" data-test="llm">
+        <label class="test-head"><input type="checkbox" id="t-llm"><span data-i18n="test.llm">Model bahasa (LLM)</span></label>
+        <p class="test-desc" data-i18n="test.llm.d"></p>
+        <div class="test-opts">
+          <label class="field"><span data-i18n="test.llm.model">Model</span><select id="o-llm-model"></select></label>
+          <label class="check" id="o-llm-gpu-wrap"><input type="checkbox" id="o-llm-gpu"><span data-i18n="test.llm.gpu"></span></label>
+          <details class="custom">
+            <summary data-i18n="test.llm.custom"></summary>
+            <input type="url" id="o-llm-url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://huggingface.co/.../resolve/main/model.gguf">
+            <p class="hint" data-i18n="test.llm.customHint"></p>
+          </details>
+        </div>
+        <p class="test-meta" id="m-llm"></p>
+      </div>
+
+      <label class="check quick"><input type="checkbox" id="o-quick"><span data-i18n="opt.quick">Mode cepat</span></label>
+    </section>
+
+    <section class="results" id="results" aria-labelledby="res-h">
+      <h2 id="res-h" data-i18n="res.title">Hasil</h2>
+      <div id="sharedBanner" class="shared" hidden></div>
+      <div id="resBody"><p class="empty" data-i18n="res.empty"></p></div>
+    </section>
+
+    <section class="share" id="share" aria-labelledby="share-h" hidden>
+      <h2 id="share-h" data-i18n="share.title">Simpan dan bagikan</h2>
+      <label class="field wide"><span data-i18n="share.name">Nama perangkat</span><input type="text" id="label" maxlength="60" data-i18n-ph="share.namePh" autocomplete="off"></label>
+      <div class="share-actions">
+        <button type="button" id="btnJson" data-i18n="share.json">Unduh JSON</button>
+        <button type="button" id="btnCopy" data-i18n="share.copy">Salin ringkasan</button>
+        <button type="button" id="btnLink" data-i18n="share.link">Salin tautan hasil</button>
+      </div>
+      <p class="hint" id="shareMsg" aria-live="polite"></p>
+    </section>
+
+    <section class="about" id="about" aria-labelledby="about-h">
+      <h2 id="about-h" data-i18n="about.title">Tentang uji ini</h2>
+      <p data-i18n="about.p1"></p>
+      <p data-i18n="about.p2"></p>
+      <p data-i18n="about.p3"></p>
+      <div class="storage">
+        <p id="storageUse"></p>
+        <button type="button" id="btnClear" data-i18n="storage.clear">Hapus model tersimpan</button>
+      </div>
+      <p class="credits"><span data-i18n="about.credits"></span> <a href="https://github.com/dwiahmaddzul/permacomptest" data-i18n="about.source">Kode sumber di GitHub</a>.</p>
+      <p class="credits" data-i18n="about.by"></p>
+    </section>
+  </main>
+
+  <p class="old-browser">Peramban ini terlalu lama untuk PermaCompTest. Perbarui peramban, atau coba Chrome atau Firefox terbaru.<br>This browser is too old for PermaCompTest. Update it, or try a recent Chrome or Firefox.</p>
+  <noscript><p class="old-browser show">PermaCompTest needs JavaScript. / PermaCompTest memerlukan JavaScript.</p></noscript>
+  <script nomodule>document.documentElement.className += ' too-old';</script>
+</body>
+</html>

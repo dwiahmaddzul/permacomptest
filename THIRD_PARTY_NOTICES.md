@@ -1,0 +1,39 @@
+# Third-party notices
+
+PermaCompTest's own code is MIT licensed (see `LICENSE`). The files below come
+from other projects and keep their own licences.
+
+## Bundled in this repository
+
+| Path | Project | Version | Licence |
+|---|---|---|---|
+| `vendor/ort/` | [ONNX Runtime Web](https://github.com/microsoft/onnxruntime), Microsoft | 1.31.1 | MIT (`vendor/ort/LICENSE`) |
+| `vendor/wllama/`, `vendor/wllama-compat/` | [wllama](https://github.com/ngxson/wllama), Xuan-Son Nguyen; includes [llama.cpp](https://github.com/ggml-org/llama.cpp) (ggml authors) | 4.0.0 (libllama b12637) | MIT (`vendor/wllama/LICENSE`) |
+| `vendor/wasm-feature-detect/` | [wasm-feature-detect](https://github.com/GoogleChromeLabs/wasm-feature-detect), Google Chrome Labs | 1.10.1 | Apache-2.0 (`vendor/wasm-feature-detect/LICENSE`) |
+| `models/yolo26n.onnx`, `models/yolo26n-cls.onnx`, `models/yolo11n.onnx` and their `.labels.json` | [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) weights, exported to ONNX with `scripts/export_models.py` | ultralytics 8.4.224 | AGPL-3.0 |
+| `assets/bus.jpg` | Sample image from the [Ultralytics repository](https://github.com/ultralytics/ultralytics/tree/main/ultralytics/assets) | | AGPL-3.0 |
+
+The Ultralytics weights and sample image are AGPL-3.0. They are separate files
+used as data by this site, and their complete source is the Ultralytics
+repository linked above. If you need a deployment without AGPL-3.0 files,
+replace `models/` and `assets/bus.jpg` with permissively licensed equivalents.
+
+## Downloaded at run time (not stored in this repository)
+
+The language-model test fetches GGUF files from Hugging Face directly into the
+visitor's browser. Each model has its own licence:
+
+| Model | File source | Licence |
+|---|---|---|
+| SmolLM2 135M Instruct (Q8_0) | [bartowski/SmolLM2-135M-Instruct-GGUF](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF), original by Hugging Face | Apache-2.0 |
+| LFM2 350M (Q4_K_M) | [LiquidAI/LFM2-350M-GGUF](https://huggingface.co/LiquidAI/LFM2-350M-GGUF) | LFM Open License v1.0 |
+| Qwen2.5 0.5B Instruct (Q4_K_M) | [Qwen/Qwen2.5-0.5B-Instruct-GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) | Apache-2.0 |
+| LFM2.5 1.2B Instruct (Q4_K_M) | [LiquidAI/LFM2.5-1.2B-Instruct-GGUF](https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF) | LFM Open License v1.0 |
+
+## Ideas borrowed
+
+`coi.js` and `sw.js` follow the approach of
+[coi-serviceworker](https://github.com/gzuidhof/coi-serviceworker) by Guido
+Zuidhof (MIT): a service worker adds COOP/COEP headers so a static host can
+serve a cross-origin isolated page. The code here is a separate implementation
+that also caches the app for offline use.
