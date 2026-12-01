@@ -57,6 +57,9 @@ export const VLM_QUESTION = 'Describe this image in one sentence.';
 
 export const WLLAMA_WASM_BYTES = 10838652;
 export const WLLAMA_COMPAT_BYTES = 17641894;
+// gzip-compressed transfer sizes on GitHub Pages
+export const WLLAMA_WASM_WIRE = 3197162;
+export const WLLAMA_COMPAT_WIRE = 4900000;
 
 // ~130 tokens of plain English for every tokenizer in the list.
 const PROMPT =

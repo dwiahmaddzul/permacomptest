@@ -33,7 +33,7 @@ const page = await open('http://localhost:8080/', phone);
 const dev = await page.evaluate(() => window.permacomptest.state.device);
 log('device', JSON.stringify({ coi: dev.coi, cores: dev.cores, mem: dev.memoryGB, wasm: dev.wasm, gpu: dev.gpu?.available, browser: dev.browser, os: dev.os }));
 await page.screenshot({ path: `${out}/01-idle-phone.png`, fullPage: true });
-const TESTS = ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-llm', 't-vlm'];
+const TESTS = ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-sensor', 't-llm', 't-vlm'];
 const picked = () => page.evaluate((ids) => ids.filter((id) => document.getElementById(id).checked).map((id) => id.slice(2)).join(','), TESTS);
 log('quick preset:', await picked(), '|', await page.$eval('#modeTotal', (e) => e.textContent));
 
@@ -48,7 +48,7 @@ await page.evaluate((full) => {
   const sel = document.getElementById('o-sus-sec');
   sel.append(new Option('6', '6'));
   sel.value = '6';
-  for (const id of ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-llm']) document.getElementById(id).checked = true;
+  for (const id of ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-sensor', 't-llm']) document.getElementById(id).checked = true;
   document.getElementById('t-vlm').checked = false;
   document.getElementById('o-det-11').checked = full;
   document.getElementById('o-audio-big').checked = full;
@@ -69,7 +69,7 @@ await page.waitForFunction(() => window.permacomptest.state.running === false, {
 log(`run took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 const R = await page.evaluate(() => {
   const R = window.permacomptest.state.R;
-  return JSON.parse(JSON.stringify({ errors: R.errors, cpu: R.cpu, wasmMemMB: R.wasmMemMB, sustain: R.sustain, vision: R.vision, audio: R.audio, llm: R.llm, hidden: R.hidden }));
+  return JSON.parse(JSON.stringify({ errors: R.errors, cpu: R.cpu, wasmMemMB: R.wasmMemMB, sustain: R.sustain, vision: R.vision, audio: R.audio, sensorAi: R.sensorAi, llm: R.llm, hidden: R.hidden }));
 });
 log('errors', JSON.stringify(R.errors));
 if (R.cpu) log('cpu st gemm', JSON.stringify(R.cpu.st.gemm), 'mt', R.cpu.mt.gemm.total.toFixed(1), 'read', R.cpu.st.readGBs.toFixed(1), R.cpu.mt.read.total.toFixed(1), 'scaling', R.cpu.mt.scaling.toFixed(2));
@@ -81,6 +81,10 @@ for (const [id, v] of Object.entries(R.vision || {})) {
 for (const [id, a] of Object.entries(R.audio || {})) {
   log(`audio ${id}: clip ${a.clip.latency.median.toFixed(1)} ms (RTF ${a.clip.rtf.toFixed(4)}), window ${a.window.latency.median.toFixed(1)} ms (duty ${(a.window.duty * 100).toFixed(2)}%), threads ${a.threads}`);
   log(`audio ${id} top5: ${a.pred.map((p) => `${p.label}:${p.score.toFixed(2)}`).join(' | ')}; eco: ${a.eco.map((e) => e.label).join(', ')}`);
+}
+if (R.sensorAi) {
+  const h = R.sensorAi.har;
+  log(`sensor AI: feat ${h.featUs.toFixed(1)} us, RF ${h.inferUs.toFixed(1)} us, steps ${h.stepUs.toFixed(1)} us per window; train ${h.trainMs.toFixed(0)} ms (${h.trainWindows} windows), duty ${(h.duty * 100).toFixed(4)}%, synthetic acc ${(h.accSynthetic * 100).toFixed(0)}%; GPS ${R.sensorAi.gps.points} pts Kalman ${R.sensorAi.gps.kalmanMs.toFixed(1)} ms DP ${R.sensorAi.gps.dpMs.toFixed(1)} ms kept ${R.sensorAi.gps.keptPoints}`);
 }
 for (const id of ['yolo26n-pose', 'yolo26n-seg']) {
   const v = R.vision?.[id];
@@ -95,9 +99,60 @@ await page.screenshot({ path: `${out}/03-results-phone.png`, fullPage: true });
 // Microphone try-out with Chrome's fake microphone (a beep)
 if (await page.$('.mic-btn')) {
   await page.click('.mic-btn');
+  await page.waitForSelector('.mic .consent .btn-agree', { timeout: 5000 });
+  await page.click('.mic .consent .btn-agree');
   await page.waitForFunction(() => document.querySelector('.mic-out .top5, .mic-out .notice'), { timeout: 30000 }).catch(() => null);
   log('mic:', await page.$eval('.mic-out', (e) => e.innerText.replace(/\n+/g, ' | ').slice(0, 300)).catch(() => '(no output)'));
 } else log('mic: no button');
+
+// Live tests: each one shows a consent panel first, then runs.
+const liveCard = (key) => `.live-card[data-live="${key}"]`;
+async function runLiveTest(key, during) {
+  await page.click(`${liveCard(key)} .live-start`);
+  await page.waitForSelector(`${liveCard(key)} .consent`, { timeout: 5000 });
+  const consent = await page.$eval(`${liveCard(key)} .consent`, (e) => e.innerText.replace(/\n+/g, ' | ').slice(0, 160));
+  log(`live ${key} consent: ${consent}`);
+  await page.click(`${liveCard(key)} .consent .btn-agree`);
+  const stopDuring = during ? await during() : null;
+  await page.waitForFunction((sel) => document.querySelector(`${sel} .live-result`)?.textContent, { timeout: 90000, polling: 500 }, liveCard(key));
+  if (stopDuring) await stopDuring();
+  log(`live ${key} result: ${await page.$eval(`${liveCard(key)} .live-result`, (e) => e.textContent)}`);
+}
+await runLiveTest('camera');
+await page.screenshot({ path: `${out}/03b-live-camera.png`, clip: await page.$eval(liveCard('camera'), (e) => { const r = e.getBoundingClientRect(); return { x: 0, y: r.top + window.scrollY, width: 390, height: Math.min(1400, r.height) }; }), captureBeyondViewport: true });
+await runLiveTest('motion', async () => {
+  // Synthetic phone: 2 s still, then walking at 1.8 Hz.
+  await page.evaluate(() => {
+    const t0 = performance.now();
+    window.__motion = setInterval(() => {
+      const t = (performance.now() - t0) / 1000;
+      const walk = t > 2 ? 3 * Math.sin(2 * Math.PI * 1.8 * t) : 0;
+      window.dispatchEvent(new DeviceMotionEvent('devicemotion', {
+        accelerationIncludingGravity: { x: 0.2 + (Math.random() - 0.5) * 0.05, y: 9.7 + walk + (Math.random() - 0.5) * 0.05, z: 0.5 },
+        acceleration: { x: 0, y: walk, z: 0 },
+        rotationRate: { alpha: 1, beta: 2, gamma: 3 },
+        interval: 16,
+      }));
+    }, 16);
+  });
+  return () => page.evaluate(() => clearInterval(window.__motion));
+});
+const origin = new URL(page.url()).origin;
+await browser.defaultBrowserContext().overridePermissions(origin, ['geolocation']);
+await page.setGeolocation({ latitude: -2.75, longitude: 111.7, accuracy: 8 });
+await runLiveTest('gps', async () => {
+  let i = 0;
+  const timer = setInterval(() => { i++; page.setGeolocation({ latitude: -2.75 + i * 0.00002, longitude: 111.7, accuracy: 6 + (i % 3) }).catch(() => {}); }, 1000);
+  return () => clearInterval(timer);
+});
+const leak = await page.evaluate(async () => {
+  const { buildReport } = await import('/js/report.js');
+  const json = JSON.stringify(buildReport(window.permacomptest.state.R, '', 'test'));
+  return { lat: /"lat"|latitude|-2\.75/.test(json), live: Object.keys(window.permacomptest.state.R.live || {}) };
+});
+log('report has coordinates:', leak.lat, '| live keys:', leak.live.join(','));
+log('capability map (sensor part):\n' + await page.$$eval('.cap-group', (gs) => gs.map((g) => g.innerText).filter((x) => /Sensor|Camera|camera/.test(x)).join('\n---\n')));
+await page.screenshot({ path: `${out}/03c-live-section.png`, clip: await page.$eval('#live', (e) => { const r = e.getBoundingClientRect(); return { x: 0, y: r.top + window.scrollY, width: 390, height: Math.min(2400, r.height) }; }), captureBeyondViewport: true });
 
 // Share link round trip
 const link = await page.evaluate(async () => {

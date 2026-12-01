@@ -35,6 +35,8 @@ export function capabilityMap(R, t, lang) {
   const rows = [];
   const add = (key, group, title, status, text, basis, value, unit) => rows.push({ key, group, title, status, text, basis, value, unit });
   const none = (key, group, title) => add(key, group, title, 'none', t('cap.untested'), 'none');
+  const noneLive = (key, group, title) => add(key, group, title, 'none', t('cap.live.untested'), 'none');
+  const live = R.live || {};
   const d = R.device;
 
   // --- platform
@@ -78,6 +80,17 @@ export function capabilityMap(R, t, lang) {
     none('track', 'vision', t('cap.track'));
   }
 
+  // Live camera: detection plus tracking on real frames (a live test, after permission).
+  const cam = live.camera;
+  if (cam) {
+    if (cam.ok && Number.isFinite(cam.fps)) {
+      const f = cam.fps;
+      const [st, k] = f >= 10 ? ['good', 'good'] : f >= 3 ? ['warn', 'slow'] : ['bad', 'bad'];
+      add('camera', 'vision', t('cap.camera'), st, t(`cap.camera.${k}`, { fps: fmt3(f, lang) }), 'measured', f, 'fps');
+    } else if (cam.error === 'denied') add('camera', 'vision', t('cap.camera'), 'none', t('cap.denied'), 'none');
+    else add('camera', 'vision', t('cap.camera'), 'bad', t('cap.camera.error'), 'measured');
+  } else noneLive('camera', 'vision', t('cap.camera'));
+
   const pose = visionFps(R, 'yolo26n-pose');
   if (pose) {
     const f = pose.fps;
@@ -102,6 +115,37 @@ export function capabilityMap(R, t, lang) {
     const hour = hourSec < 120 ? t('cap.audio.sec', { n: fmt(hourSec, lang, hourSec < 10 ? 1 : 0) }) : t('cap.audio.min', { n: fmt(hourSec / 60, lang, 0) });
     add('audio', 'sound', t('cap.audio'), st, `${t(`cap.audio.${k}`, { pct: fmt(pct, lang, pct < 1 ? 2 : 1) })} ${t('cap.audio.hour', { t: hour })}`, 'measured', duty, 'duty');
   } else none('audio', 'sound', t('cap.audio'));
+
+  // --- sensors and lightweight (traditional) AI
+  const har = R.sensorAi?.har;
+  if (har) {
+    const pct = har.duty * 100;
+    const [st, k] = har.duty <= 0.01 ? ['good', 'always'] : har.duty <= 0.1 ? ['good', 'ok'] : har.duty <= 0.5 ? ['warn', 'slow'] : ['bad', 'bad'];
+    add('sensorai', 'sensor', t('cap.sensorai'), st, t(`cap.sensorai.${k}`, { pct: fmt(pct, lang, pct < 0.01 ? 4 : pct < 1 ? 3 : 1), ms: fmtMs(har.trainMs, lang) }), 'measured', har.duty, 'duty');
+  } else none('sensorai', 'sensor', t('cap.sensorai'));
+
+  const mo = live.motion;
+  if (mo) {
+    if (!mo.ok) add('motion', 'sensor', t('cap.motion'), mo.error === 'denied' ? 'none' : 'bad', mo.error === 'denied' ? t('cap.denied') : t('cap.motion.none'), mo.error === 'denied' ? 'none' : 'measured');
+    else {
+      const hz = mo.hz;
+      const [st, k] = hz >= 40 ? ['good', mo.gyro ? 'full' : 'acc'] : hz >= 15 ? ['warn', 'slow'] : ['bad', 'bad'];
+      add('motion', 'sensor', t('cap.motion'), st, t(`cap.motion.${k}`, { hz: fmt(hz, lang, 0) }), 'measured', hz, 'Hz');
+    }
+  } else noneLive('motion', 'sensor', t('cap.motion'));
+
+  const gp = live.gps;
+  if (gp) {
+    if (!gp.ok) {
+      if (gp.error === 'denied') add('gps', 'sensor', t('cap.gps'), 'none', t('cap.denied'), 'none');
+      else add('gps', 'sensor', t('cap.gps'), 'bad', t(gp.error === 'unavailable' || gp.error === 'unsupported' ? 'cap.gps.unavailable' : 'cap.gps.timeout'), 'measured');
+    } else {
+      const acc = gp.accMedian;
+      const sec = gp.ttffMs / 1000;
+      const [st, k] = acc <= 20 && sec <= 15 ? ['good', 'good'] : acc <= 20 ? ['warn', 'slow'] : acc <= 100 ? ['warn', 'coarse'] : ['bad', 'bad'];
+      add('gps', 'sensor', t('cap.gps'), st, t(`cap.gps.${k}`, { s: fmt(sec, lang, sec < 10 ? 1 : 0), m: fmt(acc, lang, 0) }), 'measured', acc, 'm');
+    }
+  } else noneLive('gps', 'sensor', t('cap.gps'));
 
   // --- language
   const llms = (R.llm || []).filter((l) => l && Number.isFinite(l.tg));

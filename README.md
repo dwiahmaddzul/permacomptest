@@ -2,9 +2,10 @@
 
 **Can this (old) phone still run AI?** A WebAssembly benchmark that runs entirely
 in the browser and maps which local AI tasks a device can handle: object
-detection, tracking, body pose, segmentation, sound and bioacoustics, small
-language models and a vision-language model, plus the raw CPU, memory and
-thermal numbers behind them.
+detection, tracking, body pose, segmentation, sound and bioacoustics,
+lightweight sensor AI, small language models and a vision-language model, plus
+the raw CPU, memory and thermal numbers behind them. Live tests read the real
+camera, motion sensors and GPS, each only after a plain-language consent step.
 
 Live: **https://permacomptest.dwiahmad.com**
 
@@ -16,8 +17,10 @@ with no install, no account and no server-side processing.
 
 > Bahasa Indonesia: PermaCompTest menguji langsung di peramban apakah sebuah HP
 > (terutama HP lama) masih sanggup menjalankan AI secara lokal: deteksi objek,
-> tracking, pose, segmentasi, pengenalan suara dan bioakustik, LLM dan VLM kecil,
-> serta kemampuan CPU, memori, dan ketahanan panasnya. Hasilnya berupa peta
+> tracking, pose, segmentasi, pengenalan suara dan bioakustik, AI ringan untuk
+> sensor, LLM dan VLM kecil, serta kemampuan CPU, memori, dan ketahanan panasnya.
+> Uji langsung memakai kamera, sensor gerak, dan GPS sungguhan, selalu dengan
+> penjelasan izin lebih dulu. Hasilnya berupa peta
 > kemampuan: tugas mana yang sanggup, terbatas, atau tidak praktis. Semua berjalan
 > di perangkat, tidak ada data yang dikirim ke server. Antarmuka tersedia dalam
 > Bahasa Indonesia dan English.
@@ -26,8 +29,11 @@ with no install, no account and no server-side processing.
 
 | Mode | Tests | Download | Time on a mid-range phone |
 |---|---|---|---|
-| **Quick** (Cepat) | CPU, image classification, object detection, sound (EfficientAT mn04), short repetitions | about 41 MB, once | about a minute |
-| **Pro** | everything: adds YOLO11n, body pose, segmentation, the larger sound model, a language model (plus a WebGPU run where available), the vision-language model and 60 s of heat endurance, with full repetitions | about 530 MB, once | several minutes plus downloads |
+| **Quick** (Cepat) | CPU, image classification, object detection, sound (EfficientAT mn04), sensor AI, short repetitions | about 25 MB, once | about a minute |
+| **Pro** | everything automatic: adds YOLO11n, body pose, segmentation, the larger sound model, a language model (plus a WebGPU run where available), the vision-language model and 60 s of heat endurance, with full repetitions | about 500 MB, once | several minutes plus downloads |
+
+Download sizes are what actually travels: GitHub Pages serves the runtimes and
+models gzip-compressed (the 14.8 MB ONNX Runtime wasm arrives as 3.9 MB).
 
 Any test can also be ticked on or off by hand. Downloads are cached, so a second
 run starts at once. Heat endurance always runs last, so the heat it builds up does
@@ -46,7 +52,27 @@ not slow the other tests.
 | Sound and bioacoustics | [EfficientAT](https://github.com/fschmid56/EfficientAT) MobileNetV3 taggers (mn04, optionally mn10), 527 AudioSet classes, log-mel front-end inside the ONNX graph | time for a 10 s clip and real-time factor, time for a 1 s window and the CPU duty cycle of nonstop listening, top-5 and ecological classes (birds, insects, frogs, chainsaw, gunshot, rain) on a synthetic dawn chorus, and an optional 5 s microphone try-out |
 | Language model | llama.cpp via [wllama](https://github.com/ngxson/wllama): SmolLM2 135M, LFM2 350M, Qwen2.5 0.5B, LFM2.5 1.2B, or any GGUF URL | prompt processing (pp) and generation (tg) speed in tokens/s, timed by llama.cpp itself, optional WebGPU run, a sample answer |
 | Image to text (VLM, beta) | SmolVLM 256M Instruct (Q8_0 model + projector) via wllama | total time to describe the test photo, image and prompt reading time, writing speed, the answer |
+| Lightweight sensor AI | "Traditional" AI on synthetic sensor data, no permission needed: 38 hand-made features per 2.56 s accelerometer window at 50 Hz (as in UCI HAR), a random forest (20 trees) trained in the page, peak-based step counting, a constant-velocity Kalman filter and Douglas-Peucker simplification for GPS tracks | time per window for features, prediction and step counting, CPU duty of nonstop 50 Hz monitoring, training time, GPS points per second |
 | Heat endurance | All-core GEMM for 30, 60 or 180 s | throughput per second, early peak vs. held performance, battery drop |
+
+## Live tests (need permission)
+
+These run on demand, outside the automatic run, because they need the visitor
+to hold the phone, point the camera or go outdoors. Each one first shows a
+"before you start" panel that says which permission the browser will ask for,
+how long the test takes and what is kept; the browser's own prompt only appears
+after **Allow and start**.
+
+| Live test | What it does | Kept |
+|---|---|---|
+| Camera detection and tracking | YOLO26n at 320 px on live camera frames, plus an IoU tracker with a constant-velocity guess that gives each object an ID (the idea behind SORT) | end-to-end FPS, inference and loop time, number of IDs |
+| Motion sensors | 10 s of accelerometer and gyroscope events: hold still, then walk | sample rate, interval jitter, noise floor (quietest second), gyroscope present, steps counted |
+| Location (GPS) | Waits up to 40 s for the first fix, then watches for 15 s | time to first fix, accuracy (first, best, median), update rate, median drift between fixes |
+
+Camera frames, motion samples and coordinates stay in memory while a test runs
+and are dropped after it; reports and share links carry only the numbers in the
+last column. The microphone try-out in the sound results uses the same consent
+step.
 
 ## Capability map
 
@@ -75,6 +101,10 @@ is limited by memory bandwidth.
 | LLM generation | at least 4 tokens/s (about reading speed) | 1.5 to 4 tokens/s | below 1.5 tokens/s |
 | Reading documents (RAG), 1,000 tokens | up to 10 s | up to 60 s | slower |
 | Image to text (VLM) | up to 8 s per photo | up to 45 s | slower |
+| Live camera, detection and tracking | at least 10 FPS end to end | 3 to 10 FPS | below 3 FPS |
+| Sensor AI, nonstop 50 Hz activity recognition | up to 10% CPU duty (always-on below 1%) | 10 to 50% | above 50% |
+| Motion sensors | at least 40 Hz (fall detection needs the rate; a gyroscope helps) | 15 to 40 Hz: steps only | below 15 Hz or no data |
+| Location | accuracy up to 20 m with a first fix within 15 s | 20 to 100 m (likely Wi-Fi or cell, not GPS), or a slow first fix | coarser than 100 m |
 | Heat endurance | keeps at least 85% of the early peak | 65 to 85% | below 65% |
 
 Browser numbers are usually lower than native apps on the same phone, so treat
@@ -85,8 +115,10 @@ them as an honest lower bound.
 - Everything runs locally. Results stay in the page until you download the JSON
   or copy a share link; a share link stores the results in the URL fragment
   (`#r=...`), which browsers never send to the server.
-- The microphone is used only when you press the try-out button. The 5 s
-  recording is classified in memory and is never saved, sent or added to reports.
+- Live tests (camera, motion, location, microphone) start only after a consent
+  step that explains the permission. Frames, samples, recordings and
+  coordinates are processed in memory and never saved, sent or added to
+  reports; only timing and accuracy numbers are kept.
 - No analytics, no cookies, no third-party scripts.
 - Download sizes are shown before a test starts. Vision and sound models (4 to
   20 MB each) and the runtimes are cached by the browser; GGUF models are cached
@@ -140,8 +172,10 @@ python3 scripts/make_test_gguf.py test/fixtures/tiny-random-llama.gguf
 
 `test/smoke.mjs` drives a local Chrome through the Quick and Pro presets and then
 every offline test (the VLM needs Hugging Face, so it is left out), including the
-LLM path with a tiny random-weight GGUF fixture and the microphone try-out with
-Chrome's fake microphone. It checks the share link round trip and the
+LLM path with a tiny random-weight GGUF fixture. The live tests run against
+Chrome's fake camera and microphone, synthetic `devicemotion` events and an
+emulated location, through their consent panels; the test also checks that no
+coordinates reach the report. It checks the share link round trip and the
 service-worker isolation path, and saves screenshots to `test/out/`.
 
 ```bash
@@ -163,7 +197,8 @@ devices.
 - OCR, monocular depth and face detection rows in the capability map
 - Text embeddings and a small on-device RAG demo over field notes
 - WebGPU runs for the vision models, and audio or video input to multimodal models
-- A live camera mode that runs detection and tracking on the phone's own camera
+- Compass (magnetometer), ambient light and barometer rows where browsers expose them
+- A trained activity model from a public dataset (UCI HAR) next to the synthetic one
 - Energy per inference from the battery drop during long runs
 - An opt-in community "old phone census": a shared results table, and a dataset
   of what retired phones can still do

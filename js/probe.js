@@ -1,5 +1,6 @@
 // Device profile: everything the browser will tell us without running a benchmark.
 import { simd, relaxedSimd, threads, bulkMemory, jspi, memory64, exceptions } from '../vendor/wasm-feature-detect/index.js';
+import { sensorInventory } from './sensors.js';
 
 function guessOS(ua) {
   let m;
@@ -126,6 +127,7 @@ export async function probeDevice() {
     d.net = { type: n.connection.effectiveType || null, saveData: !!n.connection.saveData, downlinkMbps: n.connection.downlink ?? null };
   }
   if (performance.memory?.jsHeapSizeLimit) d.jsHeapLimitMB = Math.round(performance.memory.jsHeapSizeLimit / 1048576);
+  try { d.sensors = sensorInventory(); } catch { /* ignore */ }
   return d;
 }
 

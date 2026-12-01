@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>PermaCompTest: masih sanggupkah HP ini menjalankan AI?</title>
-  <meta name="description" content="Uji WebAssembly di peramban: apakah HP lama masih sanggup menjalankan LLM, VLM, deteksi objek, pose, segmentasi, dan pengenalan suara secara lokal. Browser benchmark for running local AI on old phones.">
+  <meta name="description" content="Uji WebAssembly di peramban: apakah HP lama masih sanggup menjalankan LLM, VLM, deteksi objek, pose, segmentasi, pengenalan suara, dan AI sensor secara lokal. Browser benchmark for running local AI on old phones.">
   <meta name="theme-color" content="#E4E9DD" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#151A13" media="(prefers-color-scheme: dark)">
   <meta property="og:title" content="PermaCompTest">
@@ -119,6 +119,12 @@
         <p class="test-meta" id="m-audio"></p>
       </div>
 
+      <div class="test" data-test="sensor">
+        <label class="test-head"><input type="checkbox" id="t-sensor" checked><span data-i18n="test.sensor">AI ringan untuk sensor</span></label>
+        <p class="test-desc" data-i18n="test.sensor.d"></p>
+        <p class="test-meta" id="m-sensor"></p>
+      </div>
+
       <div class="test" data-test="llm">
         <label class="test-head"><input type="checkbox" id="t-llm"><span data-i18n="test.llm">Model bahasa (LLM)</span></label>
         <p class="test-desc" data-i18n="test.llm.d"></p>
@@ -141,6 +147,54 @@
       </div>
 
       <label class="check quick"><input type="checkbox" id="o-quick" checked><span data-i18n="opt.quick">Pengulangan singkat</span></label>
+    </section>
+
+    <section class="live" id="live" aria-labelledby="live-h">
+      <h2 id="live-h" data-i18n="live.title">Uji langsung (perlu izin)</h2>
+      <p class="note" data-i18n="live.note"></p>
+
+      <article class="live-card" data-live="camera" aria-labelledby="lc-camera">
+        <h3 id="lc-camera" data-i18n="live.cam">Deteksi dan tracking dari kamera</h3>
+        <p class="test-desc" data-i18n="live.cam.d"></p>
+        <p class="live-perm"><span data-i18n="live.needs">Perlu izin:</span> <strong data-i18n="live.cam.perm">kamera</strong></p>
+        <div class="live-view" hidden>
+          <video class="live-video" playsinline muted></video>
+          <canvas class="det-canvas live-canvas"></canvas>
+        </div>
+        <div class="consent-slot"></div>
+        <p class="live-status" aria-live="polite"></p>
+        <div class="live-actions">
+          <button type="button" class="btn-quiet live-start" data-i18n="live.start">Mulai uji</button>
+          <button type="button" class="btn-quiet live-stop" hidden data-i18n="live.stop">Berhenti</button>
+        </div>
+        <p class="live-result" aria-live="polite"></p>
+      </article>
+
+      <article class="live-card" data-live="motion" aria-labelledby="lc-motion">
+        <h3 id="lc-motion" data-i18n="live.motion">Sensor gerak (akselerometer dan giroskop)</h3>
+        <p class="test-desc" data-i18n="live.motion.d"></p>
+        <p class="live-perm"><span data-i18n="live.needs">Perlu izin:</span> <strong data-i18n="live.motion.perm">sensor gerak</strong></p>
+        <div class="consent-slot"></div>
+        <p class="live-status" aria-live="polite"></p>
+        <div class="live-actions">
+          <button type="button" class="btn-quiet live-start" data-i18n="live.start">Mulai uji</button>
+          <button type="button" class="btn-quiet live-stop" hidden data-i18n="live.stop">Berhenti</button>
+        </div>
+        <p class="live-result" aria-live="polite"></p>
+      </article>
+
+      <article class="live-card" data-live="gps" aria-labelledby="lc-gps">
+        <h3 id="lc-gps" data-i18n="live.gps">Lokasi (GPS)</h3>
+        <p class="test-desc" data-i18n="live.gps.d"></p>
+        <p class="live-perm"><span data-i18n="live.needs">Perlu izin:</span> <strong data-i18n="live.gps.perm">lokasi</strong></p>
+        <div class="consent-slot"></div>
+        <p class="live-status" aria-live="polite"></p>
+        <div class="live-actions">
+          <button type="button" class="btn-quiet live-start" data-i18n="live.start">Mulai uji</button>
+          <button type="button" class="btn-quiet live-stop" hidden data-i18n="live.stop">Berhenti</button>
+        </div>
+        <p class="live-result" aria-live="polite"></p>
+      </article>
     </section>
 
     <section class="results" id="results" aria-labelledby="res-h">

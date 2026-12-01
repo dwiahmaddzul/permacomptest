@@ -4,11 +4,11 @@
 import { fetchCached, sleep, summarize, yieldUI } from './util.js';
 
 export const VISION_MODELS = {
-  'yolo26n-cls': { task: 'classify', file: 'models/yolo26n-cls.onnx', labels: 'models/yolo26n-cls.labels.json', bytes: 11293168, gflops: { 224: 0.39 }, sizes: [224] },
-  yolo26n: { task: 'detect', file: 'models/yolo26n.onnx', labels: 'models/yolo26n.labels.json', bytes: 10767118, gflops: { 320: 1.35, 640: 5.48 }, sizes: [320, 640] },
-  yolo11n: { task: 'detect', file: 'models/yolo11n.onnx', labels: 'models/yolo11n.labels.json', bytes: 11525576, gflops: { 320: 1.62, 640: 6.54 }, sizes: [320, 640] },
-  'yolo26n-pose': { task: 'pose', file: 'models/yolo26n-pose.onnx', labels: 'models/yolo26n-pose.labels.json', bytes: 12692683, gflops: { 320: 1.87, 640: 7.57 }, sizes: [320, 640] },
-  'yolo26n-seg': { task: 'segment', file: 'models/yolo26n-seg.onnx', labels: 'models/yolo26n-seg.labels.json', bytes: 11987086, gflops: { 320: 2.29, 640: 9.25 }, sizes: [320, 640] },
+  'yolo26n-cls': { task: 'classify', file: 'models/yolo26n-cls.onnx', labels: 'models/yolo26n-cls.labels.json', bytes: 11293168, wire: 8520000, gflops: { 224: 0.39 }, sizes: [224] },
+  yolo26n: { task: 'detect', file: 'models/yolo26n.onnx', labels: 'models/yolo26n.labels.json', bytes: 10767118, wire: 8670988, gflops: { 320: 1.35, 640: 5.48 }, sizes: [320, 640] },
+  yolo11n: { task: 'detect', file: 'models/yolo11n.onnx', labels: 'models/yolo11n.labels.json', bytes: 11525576, wire: 9360000, gflops: { 320: 1.62, 640: 6.54 }, sizes: [320, 640] },
+  'yolo26n-pose': { task: 'pose', file: 'models/yolo26n-pose.onnx', labels: 'models/yolo26n-pose.labels.json', bytes: 12692683, wire: 10440000, gflops: { 320: 1.87, 640: 7.57 }, sizes: [320, 640] },
+  'yolo26n-seg': { task: 'segment', file: 'models/yolo26n-seg.onnx', labels: 'models/yolo26n-seg.labels.json', bytes: 11987086, wire: 9760000, gflops: { 320: 2.29, 640: 9.25 }, sizes: [320, 640] },
 };
 
 // Masks are only kept in memory for drawing; they never go into reports.
@@ -16,7 +16,9 @@ const maskStore = new Map();
 export function masksFor(id, size) { return maskStore.get(`${id}@${size}`) || null; }
 
 // Size of the ONNX Runtime wasm (fetched once, then cached by the browser / service worker).
+// `wire` sizes are what actually travels: GitHub Pages serves these files gzip-compressed.
 export const ORT_WASM_BYTES = 14848852;
+export const ORT_WASM_WIRE = 3865346;
 
 let ortPromise = null;
 let ortThreads = null;
@@ -71,13 +73,18 @@ function rgbaToCHW(rgba, n) {
   return out;
 }
 
+// Pixel size of an image, bitmap, canvas or video frame.
+function srcSize(img) {
+  return [img.videoWidth || img.naturalWidth || img.width, img.videoHeight || img.naturalHeight || img.height];
+}
+
 // Letterbox into s x s with grey (114) padding, like Ultralytics does.
 function letterbox(img, s) {
   const c = makeCanvas(s, s);
   const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = 'rgb(114,114,114)';
   g.fillRect(0, 0, s, s);
-  const iw = img.width, ih = img.height;
+  const [iw, ih] = srcSize(img);
   const r = Math.min(s / iw, s / ih);
   const nw = Math.round(iw * r), nh = Math.round(ih * r);
   const dx = Math.floor((s - nw) / 2), dy = Math.floor((s - nh) / 2);
@@ -99,7 +106,7 @@ function centerCrop(img, s) {
   return rgbaToCHW(g.getImageData(0, 0, s, s).data, s * s);
 }
 
-function iou(a, b) {
+export function iou(a, b) {
   const x1 = Math.max(a.x1, b.x1), y1 = Math.max(a.y1, b.y1);
   const x2 = Math.min(a.x2, b.x2), y2 = Math.min(a.y2, b.y2);
   const inter = Math.max(0, x2 - x1) * Math.max(0, y2 - y1);
@@ -352,15 +359,42 @@ export async function runVisionModel(id, { threads, image, quick = false, onStep
   return out;
 }
 
+// A detector that stays loaded, for live camera frames.
+export async function createDetector(id = 'yolo26n', { threads, size = 320, onProgress, signal } = {}) {
+  const spec = VISION_MODELS[id];
+  const ort = await loadOrt(threads);
+  const { buffer } = await fetchCached(spec.file, { onProgress, signal });
+  const labels = await loadLabels(spec.labels);
+  const session = await ort.InferenceSession.create(new Uint8Array(buffer), { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  const inputName = session.inputNames[0];
+  return {
+    size,
+    async detect(source) {
+      const [w, h] = srcSize(source);
+      const lb = letterbox(source, size);
+      const t = performance.now();
+      const res = await session.run({ [inputName]: new ort.Tensor('float32', lb.chw, [1, 3, size, size]) });
+      const inferMs = performance.now() - t;
+      const o = res[session.outputNames[0]];
+      const dets = decodeDetections(o.data, o.dims, lb, w, h).map((d) => ({ ...d, label: labels[d.cls] || String(d.cls) }));
+      return { dets, inferMs };
+    },
+    async release() {
+      try { await session.release(); } catch { /* old runtime */ }
+    },
+  };
+}
+
 // COCO keypoint skeleton (1-based pairs, as used by Ultralytics).
 const SKELETON = [[16, 14], [14, 12], [17, 15], [15, 13], [12, 13], [6, 12], [7, 13], [6, 7], [6, 8], [7, 9], [8, 10], [9, 11], [2, 3], [1, 2], [1, 3], [2, 4], [3, 5], [4, 6], [5, 7]];
 
 // Draw predictions over the original image, scaled to the canvas width.
 // task: 'detect' | 'pose' | 'segment'; seg: masks from masksFor() (optional).
 export function drawDetections(canvas, image, dets, colors, task = 'detect', seg = null) {
+  const [iw, ih] = srcSize(image);
   const w = canvas.clientWidth || 640;
-  const scale = w / image.width;
-  const h = Math.round(image.height * scale);
+  const scale = w / iw;
+  const h = Math.round(ih * scale);
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
@@ -385,7 +419,7 @@ export function drawDetections(canvas, image, dets, colors, task = 'detect', seg
     });
     mg.putImageData(imgData, 0, 0);
     const k = seg.mw / seg.s;
-    const nw = image.width * seg.lb.r, nh = image.height * seg.lb.r;
+    const nw = iw * seg.lb.r, nh = ih * seg.lb.r;
     g.imageSmoothingEnabled = true;
     g.drawImage(mc, seg.lb.dx * k, seg.lb.dy * k, nw * k, nh * k, 0, 0, w, h);
   }

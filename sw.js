@@ -3,12 +3,12 @@
    2. Keeps the app shell available offline (network first).
    3. Keeps big immutable files (models, runtimes, kernels) after the first download (cache first).
    Cross-origin requests (Hugging Face model downloads) are not touched. */
-const SHELL = 'pct-shell-v2';
+const SHELL = 'pct-shell-v3';
 const FILES = 'pct-files-v1'; // the page uses the same name in js/util.js
 const SHELL_URLS = [
   './', 'index.html', 'coi.js', 'css/style.css', 'favicon.svg', 'manifest.webmanifest',
   'js/app.js', 'js/util.js', 'js/i18n.js', 'js/probe.js', 'js/cpu.js', 'js/cpu-worker.js',
-  'js/vision.js', 'js/audio.js', 'js/llm.js', 'js/verdict.js', 'js/report.js', 'js/chart.js',
+  'js/vision.js', 'js/audio.js', 'js/sensors.js', 'js/camera.js', 'js/llm.js', 'js/verdict.js', 'js/report.js', 'js/chart.js',
   'vendor/wasm-feature-detect/index.js',
 ];
 const FILE_PATH = /\/(vendor|models|wasm|assets)\//;

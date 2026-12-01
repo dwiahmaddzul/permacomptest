@@ -19,6 +19,8 @@ export function buildReport(R, label, version) {
     sustain: R.sustain || null,
     vision: R.vision || null,
     audio: R.audio && Object.keys(R.audio).length ? R.audio : null,
+    sensorAi: R.sensorAi || null,
+    live: R.live && Object.keys(R.live).length ? R.live : null,
     llm: R.llm || [],
     vlm: R.vlm || [],
   };
@@ -54,6 +56,12 @@ export function summaryText(report, items, t, lang) {
   for (const a of Object.values(report.audio || {})) {
     L.push(`${a.name}: ${lang === 'id' ? 'klip 10 dtk' : '10 s clip'} ${fmtMs(a.clip.latency.median, lang)} (RTF ${fmt3(a.clip.rtf, lang)}), ${lang === 'id' ? 'beban mendengar terus' : 'nonstop listening load'} ${fmt(a.window.duty * 100, lang, 1)}%`);
   }
+  const h = report.sensorAi?.har;
+  if (h) L.push(`${lang === 'id' ? 'AI sensor' : 'Sensor AI'}: ${fmt(h.perWindowUs, lang, 0)} µs/${lang === 'id' ? 'jendela' : 'window'}, ${lang === 'id' ? 'latih' : 'train'} RF ${fmtMs(h.trainMs, lang)}`);
+  const lv = report.live || {};
+  if (lv.camera?.ok && Number.isFinite(lv.camera.fps)) L.push(`${lang === 'id' ? 'Kamera langsung' : 'Live camera'}: ${fmt3(lv.camera.fps, lang)} FPS`);
+  if (lv.motion?.ok) L.push(`${lang === 'id' ? 'Sensor gerak' : 'Motion sensors'}: ${fmt(lv.motion.hz, lang, 0)} Hz${lv.motion.gyro ? ' + gyro' : ''}`);
+  if (lv.gps?.ok) L.push(`GPS: ${fmt(lv.gps.ttffMs / 1000, lang, 1)} s, ±${fmt(lv.gps.accMedian, lang, 0)} m`);
   for (const m of report.llm || []) {
     if (!Number.isFinite(m.tg)) continue;
     L.push(`${m.name} ${m.quant}${m.gpu ? ' WebGPU' : ''}: pp ${fmt3(m.pp, lang)} tok/s, tg ${fmt3(m.tg, lang)} tok/s`);

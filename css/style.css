@@ -257,7 +257,7 @@ button {
 .notice.error { border-left-color: var(--bad); }
 
 /* ---------------------------------------------------------------- tests */
-.tests, .results, .share, .about { padding-top: 2.4rem; }
+.tests, .live, .results, .share, .about { padding-top: 2.4rem; }
 .test { border-top: 1px solid var(--rule); padding: 0.95rem 0 0.7rem; }
 .test:last-of-type { border-bottom: 1px solid var(--rule); }
 .test-head {
@@ -482,3 +482,52 @@ tbody th { font-weight: 400; }
 .mic .hint { margin: 0; }
 .mic-out { width: 100%; }
 .mic-out .top5 { margin-top: 0.3rem; }
+
+/* ---------------------------------------------------------------- live tests */
+.live-card { border-top: 1px solid var(--rule); padding: 0.95rem 0 0.8rem; }
+.live-card:last-of-type { border-bottom: 1px solid var(--rule); }
+.live-card h3 {
+  margin: 0 0 0.2rem;
+  font-family: var(--font-gauge);
+  font-stretch: condensed;
+  font-weight: 600;
+  font-size: var(--step-1);
+  line-height: 1.25;
+}
+.live-card .test-desc { margin-left: 0; }
+.live-perm { margin: 0 0 0.5rem; font-size: var(--step--1); color: var(--muted); }
+.live-perm strong { color: var(--ink); font-weight: 600; }
+.live-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.live-status { margin: 0.3rem 0; min-height: 1.4em; font-variant-numeric: tabular-nums; }
+.live-status:empty { min-height: 0; margin: 0; }
+.live-result { margin: 0.5rem 0 0; }
+.live-result:empty { display: none; }
+.live-result.bad { color: var(--bad); }
+.live-view { margin: 0.4rem 0 0.6rem; position: relative; }
+.live-video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* The "before you start" panel shown ahead of every permission prompt */
+.consent {
+  margin: 0.5rem 0 0.7rem;
+  padding: 0.75rem 0.9rem 0.85rem;
+  background: var(--raised);
+  border: 1.5px solid var(--axis);
+  border-left: 4px solid var(--ink);
+  border-radius: 6px;
+}
+.consent-h { margin: 0 0 0.35rem; font-weight: 600; }
+.consent ul { margin: 0 0 0.75rem; padding-left: 1.1rem; display: grid; gap: 0.3rem; }
+.consent-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.btn-agree {
+  background: var(--ink);
+  color: var(--paper);
+  border: 1.5px solid var(--ink);
+  border-radius: 8px;
+  padding: 0.45rem 0.95rem;
+  min-height: 2.6rem;
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+.btn-agree:hover { background: color-mix(in srgb, var(--ink) 85%, var(--paper)); }
+.live-facts { color: var(--ink); }
+.live-facts strong { font-weight: 600; }
