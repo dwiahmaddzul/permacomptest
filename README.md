@@ -1,9 +1,10 @@
 # PermaCompTest
 
 **Can this (old) phone still run AI?** A WebAssembly benchmark that runs entirely
-in the browser and tells you which local AI workloads a device can handle: small
-language models, object detection, image classification, plus the raw CPU,
-memory and thermal numbers behind them.
+in the browser and maps which local AI tasks a device can handle: object
+detection, tracking, body pose, segmentation, sound and bioacoustics, small
+language models and a vision-language model, plus the raw CPU, memory and
+thermal numbers behind them.
 
 Live: **https://permacomptest.dwiahmad.com**
 
@@ -14,10 +15,23 @@ to know what it can actually compute. PermaCompTest answers that in a few minute
 with no install, no account and no server-side processing.
 
 > Bahasa Indonesia: PermaCompTest menguji langsung di peramban apakah sebuah HP
-> (terutama HP lama) masih sanggup menjalankan AI secara lokal: LLM kecil, deteksi
-> objek, klasifikasi gambar, serta kemampuan CPU, memori, dan ketahanan panasnya.
-> Semua berjalan di perangkat, tidak ada data yang dikirim ke server. Antarmuka
-> tersedia dalam Bahasa Indonesia dan English.
+> (terutama HP lama) masih sanggup menjalankan AI secara lokal: deteksi objek,
+> tracking, pose, segmentasi, pengenalan suara dan bioakustik, LLM dan VLM kecil,
+> serta kemampuan CPU, memori, dan ketahanan panasnya. Hasilnya berupa peta
+> kemampuan: tugas mana yang sanggup, terbatas, atau tidak praktis. Semua berjalan
+> di perangkat, tidak ada data yang dikirim ke server. Antarmuka tersedia dalam
+> Bahasa Indonesia dan English.
+
+## Two modes
+
+| Mode | Tests | Download | Time on a mid-range phone |
+|---|---|---|---|
+| **Quick** (Cepat) | CPU, image classification, object detection, sound (EfficientAT mn04), short repetitions | about 41 MB, once | about a minute |
+| **Pro** | everything: adds YOLO11n, body pose, segmentation, the larger sound model, a language model (plus a WebGPU run where available), the vision-language model and 60 s of heat endurance, with full repetitions | about 530 MB, once | several minutes plus downloads |
+
+Any test can also be ticked on or off by hand. Downloads are cached, so a second
+run starts at once. Heat endurance always runs last, so the heat it builds up does
+not slow the other tests.
 
 ## What it measures
 
@@ -25,24 +39,42 @@ with no install, no account and no server-side processing.
 |---|---|---|
 | Device profile | Browser APIs only | cores, approximate RAM, WebAssembly features (SIMD, relaxed SIMD, threads, JSPI), WebGPU adapter, GPU name, storage quota, battery |
 | CPU compute | Hand-written C kernels compiled to three WebAssembly builds (scalar, SIMD128, relaxed SIMD with FMA) | f32 GEMM GFLOPS and int8 dot-product GOPS on 1 thread and on all threads, per-thread spread (big.LITTLE), memory read/copy bandwidth, largest reservable wasm memory |
-| Heat endurance | All-core GEMM for 30, 60 or 180 s | throughput per second, early peak vs. held performance, battery drop |
 | Image classification | YOLO26n-cls (ImageNet, 224 px) on ONNX Runtime Web, WebAssembly backend | median and p90 latency, end-to-end time, top-5 on a test photo |
 | Object detection | YOLO26n (and optionally YOLO11n) at 320 and 640 px | median and p90 latency, FPS, detections drawn on a test photo |
+| Body pose | YOLO26n-pose at 320 and 640 px, 17 COCO keypoints | latency, FPS, skeletons drawn on the test photo |
+| Segmentation | YOLO26n-seg at 320 and 640 px | latency, FPS, instance masks drawn on the test photo |
+| Sound and bioacoustics | [EfficientAT](https://github.com/fschmid56/EfficientAT) MobileNetV3 taggers (mn04, optionally mn10), 527 AudioSet classes, log-mel front-end inside the ONNX graph | time for a 10 s clip and real-time factor, time for a 1 s window and the CPU duty cycle of nonstop listening, top-5 and ecological classes (birds, insects, frogs, chainsaw, gunshot, rain) on a synthetic dawn chorus, and an optional 5 s microphone try-out |
 | Language model | llama.cpp via [wllama](https://github.com/ngxson/wllama): SmolLM2 135M, LFM2 350M, Qwen2.5 0.5B, LFM2.5 1.2B, or any GGUF URL | prompt processing (pp) and generation (tg) speed in tokens/s, timed by llama.cpp itself, optional WebGPU run, a sample answer |
+| Image to text (VLM, beta) | SmolVLM 256M Instruct (Q8_0 model + projector) via wllama | total time to describe the test photo, image and prompt reading time, writing speed, the answer |
+| Heat endurance | All-core GEMM for 30, 60 or 180 s | throughput per second, early peak vs. held performance, battery drop |
 
-The verdict section turns those numbers into plain statements (for example
-"one image every 2 seconds: suits camera traps") and the estimates section scales
-the measured results to larger models: vision by operation count, LLMs by file
-size, because token generation is limited by memory bandwidth. Estimates are
-labelled as estimates.
+## Capability map
 
-### Verdict thresholds
+The results open with a capability map grouped into basics, computer vision,
+sound and language. Every task gets one of four states: capable, limited, not
+practical, or not tested, with a sentence that says what the number means in the
+field (for example "listening nonstop uses 0.6% of CPU time, which suits a
+solar-powered field recorder").
 
-| Workload | Capable | Limited | Not practical |
+Object tracking is not run as a separate model: tracking-by-detection costs one
+detection per frame plus a few milliseconds of association, so its row is
+derived from the detection speed and labelled as an estimate. Pose and
+segmentation are estimated the same way (by operation count) when only detection
+was run. The estimates section also scales the measured results to larger
+models: vision by operation count, LLMs by file size, because token generation
+is limited by memory bandwidth.
+
+| Task | Capable | Limited | Not practical |
 |---|---|---|---|
-| Object detection, YOLO26n | at least 4 FPS at 320 px (real-time at 15 FPS) | 0.5 to 4 FPS at 320 px | below 0.5 FPS |
 | Image classification, YOLO26n-cls | up to 250 ms per image | up to 1.5 s | slower |
+| Object detection, YOLO26n | at least 4 FPS at 320 px (real-time at 15 FPS) | 0.5 to 4 FPS | below 0.5 FPS |
+| Object tracking (estimate) | at least 8 FPS (real-time at 15 FPS) | 3 to 8 FPS: counting only | below 3 FPS |
+| Body pose, 320 px | at least 3 FPS (real-time at 10 FPS) | 0.5 to 3 FPS: photos only | below 0.5 FPS |
+| Segmentation, 320 px | at least 2 FPS (video at 8 FPS) | 0.3 to 2 FPS | below 0.3 FPS |
+| Sound, 1 s window | up to 50% CPU duty (always-on below 5%) | 50 to 100%: record first, process later | slower than real time |
 | LLM generation | at least 4 tokens/s (about reading speed) | 1.5 to 4 tokens/s | below 1.5 tokens/s |
+| Reading documents (RAG), 1,000 tokens | up to 10 s | up to 60 s | slower |
+| Image to text (VLM) | up to 8 s per photo | up to 45 s | slower |
 | Heat endurance | keeps at least 85% of the early peak | 65 to 85% | below 65% |
 
 Browser numbers are usually lower than native apps on the same phone, so treat
@@ -53,10 +85,12 @@ them as an honest lower bound.
 - Everything runs locally. Results stay in the page until you download the JSON
   or copy a share link; a share link stores the results in the URL fragment
   (`#r=...`), which browsers never send to the server.
+- The microphone is used only when you press the try-out button. The 5 s
+  recording is classified in memory and is never saved, sent or added to reports.
 - No analytics, no cookies, no third-party scripts.
-- Download sizes are shown before a test starts. Vision models (about 11 MB each)
-  and the runtimes are cached by the browser; GGUF models are cached in the
-  browser's private storage (OPFS) and can be deleted from the page.
+- Download sizes are shown before a test starts. Vision and sound models (4 to
+  20 MB each) and the runtimes are cached by the browser; GGUF models are cached
+  in the browser's private storage (OPFS) and can be deleted from the page.
 
 ## How it works
 
@@ -72,6 +106,9 @@ them as an honest lower bound.
   Emscripten and no libc, into three ~4 KB modules. Each benchmark runs in its
   own Web Worker; the all-thread runs share a wall-clock start and end so the
   per-thread rates add up honestly.
+- **Sound without a DSP library.** The EfficientAT export puts pre-emphasis, the
+  STFT, Kaldi mel banks and log scaling inside the ONNX graph, so the page only
+  resamples audio to 32 kHz mono.
 - **Old browsers.** Without WebAssembly SIMD the model tests are skipped and the
   page says why; the scalar CPU kernels still run. Safari and browsers without
   JSPI or relaxed SIMD use the wllama compat build.
@@ -94,15 +131,18 @@ npm install                       # runtime packages and the test driver
 npm run vendor                    # refresh vendor/ from node_modules
 bash kernels/build.sh             # rebuild wasm/kernels-*.wasm (clang with the wasm32 target + wasm-ld)
 python3 scripts/export_models.py  # re-export the YOLO models (needs ultralytics, onnx, onnxslim)
+python3 -I scripts/export_audio_model.py --name mn04_as --weights mn04_as_mAP_432.pt \
+  --labels class_labels_indices.csv --out models/efficientat-mn04.onnx
 python3 scripts/make_test_gguf.py test/fixtures/tiny-random-llama.gguf
 ```
 
 ### Tests
 
-`test/smoke.mjs` drives a local Chrome through every test in quick mode,
-including the LLM path with a tiny random-weight GGUF fixture, checks the share
-link round trip and the service-worker isolation path, and saves screenshots to
-`test/out/`.
+`test/smoke.mjs` drives a local Chrome through the Quick and Pro presets and then
+every offline test (the VLM needs Hugging Face, so it is left out), including the
+LLM path with a tiny random-weight GGUF fixture and the microphone try-out with
+Chrome's fake microphone. It checks the share link round trip and the
+service-worker isolation path, and saves screenshots to `test/out/`.
 
 ```bash
 PORT=8080 node scripts/serve.mjs & PORT=8081 node scripts/serve.mjs --no-coi &
@@ -115,19 +155,24 @@ CHROME=/path/to/chrome node test/smoke.mjs
 every measurement and the per-run timings, for collecting results across
 devices.
 
-## Roadmap
+## Ideas and roadmap
 
-- Bioacoustics: a BirdNET-class audio classifier, timed per 3-second window, for
-  low-tech field recorders
-- Speech recognition (Whisper tiny) real-time factor
-- WebGPU runs for the vision models
-- An opt-in community results table
+- Speech recognition real-time factor (Whisper tiny or Moonshine) for field
+  interviews and voice notes
+- Bird-specific classifiers (BirdNET, Perch) next to the general AudioSet tagger
+- OCR, monocular depth and face detection rows in the capability map
+- Text embeddings and a small on-device RAG demo over field notes
+- WebGPU runs for the vision models, and audio or video input to multimodal models
+- A live camera mode that runs detection and tracking on the phone's own camera
 - Energy per inference from the battery drop during long runs
+- An opt-in community "old phone census": a shared results table, and a dataset
+  of what retired phones can still do
 
 ## Licence
 
 Code: MIT, see `LICENSE`. Bundled runtimes, models and the test photo keep their
 own licences, see `THIRD_PARTY_NOTICES.md`. The Ultralytics YOLO weights and the
-sample photo are AGPL-3.0.
+sample photo are AGPL-3.0; the EfficientAT weights are MIT; the AudioSet class
+names are CC BY-SA 4.0.
 
 Made by Dwi Ahmad Dzulhijjah.

@@ -12,7 +12,7 @@ mkdirSync(out, { recursive: true });
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
-  args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-features=SharedArrayBuffer'],
+  args: ['--no-sandbox', '--disable-dev-shm-usage', '--enable-features=SharedArrayBuffer', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'],
 });
 const log = (...a) => console.log('[smoke]', ...a);
 
@@ -33,19 +33,33 @@ const page = await open('http://localhost:8080/', phone);
 const dev = await page.evaluate(() => window.permacomptest.state.device);
 log('device', JSON.stringify({ coi: dev.coi, cores: dev.cores, mem: dev.memoryGB, wasm: dev.wasm, gpu: dev.gpu?.available, browser: dev.browser, os: dev.os }));
 await page.screenshot({ path: `${out}/01-idle-phone.png`, fullPage: true });
+const TESTS = ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-llm', 't-vlm'];
+const picked = () => page.evaluate((ids) => ids.filter((id) => document.getElementById(id).checked).map((id) => id.slice(2)).join(','), TESTS);
+log('quick preset:', await picked(), '|', await page.$eval('#modeTotal', (e) => e.textContent));
 
-// Configure: everything, quick mode, local tiny LLM, 6 s endurance
+// The Pro key turns on everything, multimodal included
+await page.click('.mode[data-mode="pro"]');
+log('pro preset:', await picked(), '|', await page.$eval('#modeTotal', (e) => e.textContent),
+  '| pressed:', await page.$$eval('.mode', (bs) => bs.map((b) => `${b.dataset.mode}=${b.getAttribute('aria-pressed')}`).join(' ')));
+await page.screenshot({ path: `${out}/01b-pro-phone.png` });
+
+// Configure: everything except the VLM (needs Hugging Face), local tiny LLM, 6 s endurance
 await page.evaluate((full) => {
   const sel = document.getElementById('o-sus-sec');
   sel.append(new Option('6', '6'));
   sel.value = '6';
-  for (const id of ['t-cpu', 't-sustain', 't-cls', 't-det', 't-llm']) document.getElementById(id).checked = true;
+  for (const id of ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-llm']) document.getElementById(id).checked = true;
+  document.getElementById('t-vlm').checked = false;
   document.getElementById('o-det-11').checked = full;
+  document.getElementById('o-audio-big').checked = full;
+  document.getElementById('o-llm-gpu').checked = false;
   document.getElementById('o-quick').checked = !full;
+  document.getElementById('t-vlm').dispatchEvent(new Event('change'));
   document.getElementById('o-llm-url').value = location.origin + '/test/fixtures/tiny-random-llama.gguf';
   document.getElementById('o-llm-url').dispatchEvent(new Event('input'));
   document.getElementById('t-llm').dispatchEvent(new Event('change'));
 }, full);
+log('custom selection:', await picked(), '| custom hint shown:', await page.$eval('#modeCustom', (e) => !e.hidden));
 const t0 = Date.now();
 await page.click('#startBtn');
 await page.waitForFunction(() => window.permacomptest.state.running === true, { timeout: 10000 });
@@ -55,7 +69,7 @@ await page.waitForFunction(() => window.permacomptest.state.running === false, {
 log(`run took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 const R = await page.evaluate(() => {
   const R = window.permacomptest.state.R;
-  return JSON.parse(JSON.stringify({ errors: R.errors, cpu: R.cpu, wasmMemMB: R.wasmMemMB, sustain: R.sustain, vision: R.vision, llm: R.llm, hidden: R.hidden }));
+  return JSON.parse(JSON.stringify({ errors: R.errors, cpu: R.cpu, wasmMemMB: R.wasmMemMB, sustain: R.sustain, vision: R.vision, audio: R.audio, llm: R.llm, hidden: R.hidden }));
 });
 log('errors', JSON.stringify(R.errors));
 if (R.cpu) log('cpu st gemm', JSON.stringify(R.cpu.st.gemm), 'mt', R.cpu.mt.gemm.total.toFixed(1), 'read', R.cpu.st.readGBs.toFixed(1), R.cpu.mt.read.total.toFixed(1), 'scaling', R.cpu.mt.scaling.toFixed(2));
@@ -64,8 +78,26 @@ if (R.sustain) log('sustain', JSON.stringify({ series: R.sustain.series.map((x) 
 for (const [id, v] of Object.entries(R.vision || {})) {
   for (const s of Object.values(v.sizes)) log(`vision ${id} ${s.size}: median ${s.latency.median.toFixed(1)} ms, fps ${s.fps.toFixed(1)}, threads ${v.threads}, pred ${s.pred.slice(0, 5).map((p) => `${p.label}:${p.score.toFixed(2)}`).join(' ')}`);
 }
+for (const [id, a] of Object.entries(R.audio || {})) {
+  log(`audio ${id}: clip ${a.clip.latency.median.toFixed(1)} ms (RTF ${a.clip.rtf.toFixed(4)}), window ${a.window.latency.median.toFixed(1)} ms (duty ${(a.window.duty * 100).toFixed(2)}%), threads ${a.threads}`);
+  log(`audio ${id} top5: ${a.pred.map((p) => `${p.label}:${p.score.toFixed(2)}`).join(' | ')}; eco: ${a.eco.map((e) => e.label).join(', ')}`);
+}
+for (const id of ['yolo26n-pose', 'yolo26n-seg']) {
+  const v = R.vision?.[id];
+  const s = v && (v.sizes[640] || v.sizes[320]);
+  if (s) log(`${id} sample: ${s.pred.length} dets; first ${JSON.stringify({ label: s.pred[0]?.label, score: s.pred[0]?.score?.toFixed(2), kpts: s.pred[0]?.kpts?.length, maskArea: s.pred[0]?.maskArea })}`);
+}
+log('capability map:\n' + await page.$eval('.verdict', (e) => e.innerText).catch(() => '(none)'));
+log('lcd:', await page.$eval('#lcdRows', (e) => e.innerText.replace(/\n/g, ' | ')));
 for (const m of R.llm || []) log(`llm ${m.name}: pp ${m.pp?.toFixed(1)} tg ${m.tg?.toFixed(1)} threads ${m.threads} mt ${m.multithread} load ${m.loadMs?.toFixed(0)} ms runs ${JSON.stringify(m.runs)}`);
 await page.screenshot({ path: `${out}/03-results-phone.png`, fullPage: true });
+
+// Microphone try-out with Chrome's fake microphone (a beep)
+if (await page.$('.mic-btn')) {
+  await page.click('.mic-btn');
+  await page.waitForFunction(() => document.querySelector('.mic-out .top5, .mic-out .notice'), { timeout: 30000 }).catch(() => null);
+  log('mic:', await page.$eval('.mic-out', (e) => e.innerText.replace(/\n+/g, ' | ').slice(0, 300)).catch(() => '(no output)'));
+} else log('mic: no button');
 
 // Share link round trip
 const link = await page.evaluate(async () => {

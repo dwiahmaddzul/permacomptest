@@ -31,6 +31,9 @@ JOBS = [
     ("yolo11n", "yolo11n.pt", dict(imgsz=640, dynamic=True, simplify=True)),
     # ImageNet classification at 224
     ("yolo26n-cls", "yolo26n-cls.pt", dict(imgsz=224, dynamic=False, simplify=True)),
+    # Pose (17 COCO keypoints) and instance segmentation, dynamic input size
+    ("yolo26n-pose", "yolo26n-pose.pt", dict(imgsz=640, dynamic=True, simplify=True)),
+    ("yolo26n-seg", "yolo26n-seg.pt", dict(imgsz=640, dynamic=True, simplify=True)),
 ]
 
 for name, weights, kw in JOBS:

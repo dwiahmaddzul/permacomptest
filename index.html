@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>PermaCompTest: masih sanggupkah HP ini menjalankan AI?</title>
-  <meta name="description" content="Uji WebAssembly di peramban: apakah HP lama masih sanggup menjalankan LLM, deteksi objek, dan klasifikasi gambar secara lokal. Browser benchmark for running local AI on old phones.">
+  <meta name="description" content="Uji WebAssembly di peramban: apakah HP lama masih sanggup menjalankan LLM, VLM, deteksi objek, pose, segmentasi, dan pengenalan suara secara lokal. Browser benchmark for running local AI on old phones.">
   <meta name="theme-color" content="#E4E9DD" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#151A13" media="(prefers-color-scheme: dark)">
   <meta property="og:title" content="PermaCompTest">
-  <meta property="og:description" content="Can this phone still run AI? A WebAssembly benchmark for LLMs and object detection, run entirely in the browser.">
+  <meta property="og:description" content="Can this phone still run AI? A WebAssembly benchmark for LLMs, VLMs, object detection, pose, segmentation and sound recognition, run entirely in the browser.">
   <meta property="og:type" content="website">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="manifest" href="manifest.webmanifest">
@@ -55,6 +55,13 @@
 
     <section class="tests" id="tests" aria-labelledby="tests-h">
       <h2 id="tests-h" data-i18n="picker.title">Pilih uji</h2>
+      <div class="modes" role="group" aria-labelledby="mode-l">
+        <span id="mode-l" class="modes-label" data-i18n="mode.title">Mode uji</span>
+        <button type="button" class="mode" data-mode="quick" aria-pressed="true"><strong data-i18n="mode.quick">Cepat</strong><span data-i18n="mode.quick.d"></span></button>
+        <button type="button" class="mode" data-mode="pro" aria-pressed="false"><strong data-i18n="mode.pro">Pro</strong><span data-i18n="mode.pro.d"></span></button>
+      </div>
+      <p class="hint mode-custom" id="modeCustom" hidden data-i18n="mode.custom"></p>
+      <p class="hint mode-total" id="modeTotal" aria-live="polite"></p>
       <p class="note" data-i18n="picker.note"></p>
 
       <div class="test" data-test="cpu">
@@ -91,6 +98,27 @@
         <p class="test-meta" id="m-det"></p>
       </div>
 
+      <div class="test" data-test="pose">
+        <label class="test-head"><input type="checkbox" id="t-pose"><span data-i18n="test.pose">Pose tubuh</span></label>
+        <p class="test-desc" data-i18n="test.pose.d"></p>
+        <p class="test-meta" id="m-pose"></p>
+      </div>
+
+      <div class="test" data-test="seg">
+        <label class="test-head"><input type="checkbox" id="t-seg"><span data-i18n="test.seg">Segmentasi</span></label>
+        <p class="test-desc" data-i18n="test.seg.d"></p>
+        <p class="test-meta" id="m-seg"></p>
+      </div>
+
+      <div class="test" data-test="audio">
+        <label class="test-head"><input type="checkbox" id="t-audio" checked><span data-i18n="test.audio">Suara dan bioakustik</span></label>
+        <p class="test-desc" data-i18n="test.audio.d"></p>
+        <div class="test-opts">
+          <label class="check"><input type="checkbox" id="o-audio-big"><span data-i18n="test.audio.big"></span></label>
+        </div>
+        <p class="test-meta" id="m-audio"></p>
+      </div>
+
       <div class="test" data-test="llm">
         <label class="test-head"><input type="checkbox" id="t-llm"><span data-i18n="test.llm">Model bahasa (LLM)</span></label>
         <p class="test-desc" data-i18n="test.llm.d"></p>
@@ -106,7 +134,13 @@
         <p class="test-meta" id="m-llm"></p>
       </div>
 
-      <label class="check quick"><input type="checkbox" id="o-quick"><span data-i18n="opt.quick">Mode cepat</span></label>
+      <div class="test" data-test="vlm">
+        <label class="test-head"><input type="checkbox" id="t-vlm"><span data-i18n="test.vlm">Gambar ke teks (VLM)</span></label>
+        <p class="test-desc" data-i18n="test.vlm.d"></p>
+        <p class="test-meta" id="m-vlm"></p>
+      </div>
+
+      <label class="check quick"><input type="checkbox" id="o-quick" checked><span data-i18n="opt.quick">Pengulangan singkat</span></label>
     </section>
 
     <section class="results" id="results" aria-labelledby="res-h">

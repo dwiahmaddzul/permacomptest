@@ -39,6 +39,22 @@ export const LLM_MODELS = [
   },
 ];
 
+// Small vision-language models. Files are resolved from the Hugging Face repo
+// listing by wllama (model + mmproj projector).
+export const VLM_MODELS = [
+  {
+    id: 'smolvlm-256m',
+    name: 'SmolVLM 256M Instruct',
+    repo: 'ggml-org/SmolVLM-256M-Instruct-GGUF',
+    quant: 'Q8_0',
+    mmprojQuant: 'Q8_0',
+    approxBytes: 279e6,
+    license: 'Apache-2.0',
+  },
+];
+
+export const VLM_QUESTION = 'Describe this image in one sentence.';
+
 export const WLLAMA_WASM_BYTES = 10838652;
 export const WLLAMA_COMPAT_BYTES = 17641894;
 
@@ -80,6 +96,23 @@ export async function cachedModels() {
     for (const m of LLM_MODELS) {
       const size = await cm.getSize(await cm.getNameFromURL(m.url));
       out[m.id] = size >= m.bytes * 0.99;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+// Is a vision-language model (model + projector) fully saved? Keyed by VLM id.
+export async function cachedVlm() {
+  try {
+    const { CacheManager } = await getModule();
+    const list = await new CacheManager().list();
+    const out = {};
+    for (const v of VLM_MODELS) {
+      const key = v.repo.split('/')[1].replace(/-GGUF$/i, '').toLowerCase();
+      const files = list.filter((e) => e.name.toLowerCase().includes(key) && e.size > 0 && (!e.metadata?.originalSize || e.size >= e.metadata.originalSize));
+      out[v.id] = files.length >= 2;
     }
     return out;
   } catch {
@@ -187,4 +220,54 @@ export async function runLlm({ model, threads, gpu = false, quick = false, onSte
 export function customModel(url) {
   const name = decodeURIComponent(url.split('/').pop() || 'model.gguf').replace(/\?.*$/, '');
   return { id: 'custom', name, quant: (name.match(/(Q\d_[A-Z0-9_]+|F16|BF16|F32|IQ\d_[A-Z]+)/i) || [''])[0].toUpperCase(), bytes: null, url, license: '?' };
+}
+
+// Vision-language model: describe one photo, timed end to end.
+export async function runVlm({ model, threads, gpu = false, imageUrl, onStep, onProgress } = {}) {
+  const { Wllama } = await getModule();
+  const wllama = new Wllama(
+    { default: vendorUrl('wllama/wllama.wasm') },
+    { suppressNativeLog: true, logger: quietLogger, allowOffline: true, parallelDownloads: 3 },
+  );
+  wllama.setCompat({ wasm: vendorUrl('wllama-compat/wllama.wasm') });
+  current = wllama;
+  const out = { id: model.id, name: model.name, quant: model.quant, approxBytes: model.approxBytes, gpu };
+  try {
+    onStep?.('load', model.id);
+    const t0 = performance.now();
+    await wllama.loadModelFromHF(
+      { repo: model.repo, quant: model.quant, mmprojQuant: model.mmprojQuant },
+      {
+        n_ctx: 4096,
+        n_batch: 512,
+        n_threads: threads,
+        n_gpu_layers: gpu ? 999 : 0,
+        rpc_workers: 0,
+        progressCallback: ({ loaded, total }) => onProgress?.(loaded, total),
+      },
+    );
+    out.loadMs = performance.now() - t0;
+    out.multithread = wllama.isMultithread();
+    out.threads = wllama.getNumThreads();
+    const image = await fetch(imageUrl).then((r) => r.arrayBuffer());
+    onStep?.('describe', model.id);
+    const t1 = performance.now();
+    const r = await wllama.createChatCompletion({
+      messages: [{ role: 'user', content: [{ type: 'image', data: image }, { type: 'text', text: VLM_QUESTION }] }],
+      max_tokens: 40,
+      temperature: 0,
+    });
+    out.totalMs = performance.now() - t1;
+    const tm = r.timings || {};
+    out.promptTokens = tm.prompt_n;
+    out.promptMs = tm.prompt_ms;
+    out.genTokens = tm.predicted_n;
+    out.tg = tm.predicted_per_second;
+    out.caption = (r.choices?.[0]?.message?.content || '').trim();
+    out.question = VLM_QUESTION;
+  } finally {
+    current = null;
+    try { await wllama.exit(); } catch { /* ignore */ }
+  }
+  return out;
 }

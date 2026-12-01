@@ -18,7 +18,9 @@ export function buildReport(R, label, version) {
     wasmMemoryMB: R.wasmMemMB ?? null,
     sustain: R.sustain || null,
     vision: R.vision || null,
+    audio: R.audio && Object.keys(R.audio).length ? R.audio : null,
     llm: R.llm || [],
+    vlm: R.vlm || [],
   };
 }
 
@@ -49,9 +51,16 @@ export function summaryText(report, items, t, lang) {
       L.push(`${id} ${s.size}px: ${fmtMs(s.latency.median, lang)} (${fmt3(s.fps, lang)} FPS)`);
     }
   }
+  for (const a of Object.values(report.audio || {})) {
+    L.push(`${a.name}: ${lang === 'id' ? 'klip 10 dtk' : '10 s clip'} ${fmtMs(a.clip.latency.median, lang)} (RTF ${fmt3(a.clip.rtf, lang)}), ${lang === 'id' ? 'beban mendengar terus' : 'nonstop listening load'} ${fmt(a.window.duty * 100, lang, 1)}%`);
+  }
   for (const m of report.llm || []) {
     if (!Number.isFinite(m.tg)) continue;
     L.push(`${m.name} ${m.quant}${m.gpu ? ' WebGPU' : ''}: pp ${fmt3(m.pp, lang)} tok/s, tg ${fmt3(m.tg, lang)} tok/s`);
+  }
+  for (const v of report.vlm || []) {
+    if (!Number.isFinite(v.totalMs)) continue;
+    L.push(`${v.name} ${v.quant}: ${lang === 'id' ? 'menjelaskan foto dalam' : 'describes a photo in'} ${fmt(v.totalMs / 1000, lang, 1)} s`);
   }
   if (report.sustain) L.push(`${lang === 'id' ? 'Ketahanan' : 'Endurance'} ${report.sustain.seconds}s: ${Math.round(report.sustain.ratio * 100)}%`);
   if (items?.length) {
@@ -86,11 +95,22 @@ function compact(report) {
   const r = JSON.parse(JSON.stringify(report));
   if (r.device) { delete r.device.ua; delete r.device.time; }
   for (const v of Object.values(r.vision || {})) {
-    for (const s of Object.values(v.sizes || {})) {
-      if (Array.isArray(s.pred)) s.pred = s.pred.slice(0, 8).map((p) => ({ ...p, x1: Math.round(p.x1 ?? 0), y1: Math.round(p.y1 ?? 0), x2: Math.round(p.x2 ?? 0), y2: Math.round(p.y2 ?? 0), score: Math.round(p.score * 1000) / 1000 }));
+    // Only the size that is drawn needs its predictions.
+    const shown = v.sizes?.[640] ? '640' : Object.keys(v.sizes || {})[0];
+    for (const [k, s] of Object.entries(v.sizes || {})) {
+      if (!Array.isArray(s.pred)) continue;
+      if (k !== shown && v.task !== 'classify') { s.pred = []; continue; }
+      s.pred = s.pred.slice(0, 8).map((p) => {
+        const q = { ...p, score: Math.round(p.score * 1000) / 1000 };
+        if (p.x1 != null) Object.assign(q, { x1: Math.round(p.x1), y1: Math.round(p.y1), x2: Math.round(p.x2), y2: Math.round(p.y2) });
+        if (p.kpts) q.kpts = p.kpts.map(([x, y, c]) => [Math.round(x), Math.round(y), Math.round(c * 10) / 10]);
+        return q;
+      });
     }
   }
+  for (const a of Object.values(r.audio || {})) { a.pred = (a.pred || []).slice(0, 5); }
   for (const m of r.llm || []) { if (m.sample?.answer) m.sample.answer = m.sample.answer.slice(0, 400); }
+  for (const v of r.vlm || []) { if (v.caption) v.caption = v.caption.slice(0, 300); }
   return r;
 }
 
