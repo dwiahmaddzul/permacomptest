@@ -87,10 +87,13 @@ function benchSync(kind, param, startAt, endAt) {
 
 // Split work, the way one model's operators run in ONNX Runtime or llama.cpp:
 // every worker does one block per step, then waits at a barrier for the
-// others, so each step lasts as long as the slowest core. Worker 0 decides
-// when time is up before it reaches the barrier; everyone reads that decision
-// after the barrier, so all workers stop after the same step.
-// Shared Int32Array b: [arrived, generation, stop].
+// others, so each step lasts as long as the slowest core. When time is up,
+// worker 0 writes the number of the last step before it reaches that step's
+// barrier; every worker compares it with its own step count after the
+// barrier. (A plain "stop" flag is not enough: a worker that is slow to wake
+// from one barrier could see the flag meant for the next one, leave early and
+// leave the others waiting forever.)
+// Shared Int32Array b: [arrived, generation, last step].
 function barrier(b, n) {
   const gen = Atomics.load(b, 1);
   if (Atomics.add(b, 0, 1) === n - 1) {
@@ -115,9 +118,9 @@ function benchBarrier(kind, param, sab, idx, n, startAt, ms) {
   for (;;) {
     sink += k.call();
     steps++;
-    if (idx === 0 && now() - t0 >= ms) Atomics.store(b, 2, 1);
+    if (idx === 0 && now() - t0 >= ms) Atomics.store(b, 2, steps);
     barrier(b, n);
-    if (Atomics.load(b, 2) === 1) break;
+    if (Atomics.load(b, 2) === steps) break;
   }
   return { work: steps * k.work, ms: now() - t0, steps: steps, sink: sink };
 }

@@ -166,6 +166,8 @@ export async function runScaling({ features, quick = false, onStep, signal } = {
   const canSync = typeof SharedArrayBuffer === 'function' && !!self.crossOriginIsolated;
   const wallNow = () => (typeof performance.timeOrigin === 'number' ? performance.timeOrigin + performance.now() : Date.now());
   const out = { variant: best, threads: N, param, windowMs: ms, canSync, free: [], sync: [] };
+  // A safety net: a stuck step ends the sweep with an error instead of a hang.
+  const guard = (p) => Promise.race([p, new Promise((_, reject) => setTimeout(() => reject(new Error('thread test timed out')), ms + 15000))]);
   const pool = Array.from({ length: N }, spawn);
   try {
     await Promise.all(pool.map((p) => p.call({ cmd: 'load', module: mods[best] })));
@@ -176,13 +178,13 @@ export async function runScaling({ features, quick = false, onStep, signal } = {
       const team = pool.slice(0, k);
       onStep?.('free', k, N);
       const a = wallNow() + 150;
-      const rs = await Promise.all(team.map((p) => p.call({ cmd: 'benchSync', kind: 'gemm', param, startAt: a, endAt: a + ms })));
+      const rs = await guard(Promise.all(team.map((p) => p.call({ cmd: 'benchSync', kind: 'gemm', param, startAt: a, endAt: a + ms }))));
       out.free.push({ k, gflops: sum(rs.map(rate)) });
       if (canSync) {
         onStep?.('sync', k, N);
         const sab = new SharedArrayBuffer(16);
         const b = wallNow() + 150;
-        const rb = await Promise.all(team.map((p, i) => p.call({ cmd: 'benchBarrier', kind: 'gemm', param, sab, idx: i, n: k, startAt: b, ms })));
+        const rb = await guard(Promise.all(team.map((p, i) => p.call({ cmd: 'benchBarrier', kind: 'gemm', param, sab, idx: i, n: k, startAt: b, ms }))));
         out.sync.push({ k, gflops: sum(rb.map((r) => r.work)) / rb[0].ms / 1e6 });
       }
       await sleep(60);
