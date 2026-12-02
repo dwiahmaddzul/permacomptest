@@ -16,7 +16,10 @@ import { capabilityMap, verdicts, estimates, secondLife, deviceGrade, bestDetFps
 import { buildReport, downloadJson, summaryText, encodeShare, decodeShare, copyText, fmtDate } from './report.js';
 import { lineChart, barChart } from './chart.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
+// Must match SHELL in sw.js: bump both whenever a page file changes, or the
+// service worker keeps serving the old files.
+const SHELL_VERSION = 'pct-shell-v6';
 const TEST_IMAGE = 'assets/bus.jpg';
 
 const state = {
@@ -1256,22 +1259,28 @@ function darkScreen(st) {
   state.dark = { close, update };
 }
 
+// Ask the service worker which shell version it has and what is missing.
+function askShell() {
+  const ctl = navigator.serviceWorker?.controller;
+  if (!ctl) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const onMsg = (e) => {
+      if (e.data?.type !== 'pct-shell-check') return;
+      navigator.serviceWorker.removeEventListener('message', onMsg);
+      resolve(e.data);
+    };
+    navigator.serviceWorker.addEventListener('message', onMsg);
+    ctl.postMessage({ type: 'pct-shell-check' });
+    setTimeout(() => { navigator.serviceWorker.removeEventListener('message', onMsg); resolve(null); }, 3000);
+  });
+}
+
 // Can the page, and the chosen station mode, run without a network?
 async function offlineReadiness() {
   const out = { sw: false, shell: false, kernels: false, model: false };
-  const ctl = navigator.serviceWorker?.controller;
-  if (ctl) {
+  if (navigator.serviceWorker?.controller) {
     out.sw = true;
-    const reply = await new Promise((resolve) => {
-      const onMsg = (e) => {
-        if (e.data?.type !== 'pct-shell-check') return;
-        navigator.serviceWorker.removeEventListener('message', onMsg);
-        resolve(e.data);
-      };
-      navigator.serviceWorker.addEventListener('message', onMsg);
-      ctl.postMessage({ type: 'pct-shell-check' });
-      setTimeout(() => resolve(null), 3000);
-    });
+    const reply = await askShell();
     out.shell = !!reply && !reply.missing.length;
   }
   const w = state.device?.wasm || {};
@@ -1789,8 +1798,11 @@ async function boot() {
   $('#st-mode').addEventListener('change', refreshReadiness);
   // A new version installs in the background; say so instead of swapping files mid-run.
   const hadWorker = !!navigator.serviceWorker?.controller;
-  navigator.serviceWorker?.addEventListener('controllerchange', () => {
+  navigator.serviceWorker?.addEventListener('controllerchange', async () => {
     if (!hadWorker || document.getElementById('n-update')) return;
+    // The page may already be the new version (fetched before the worker switched).
+    const reply = await askShell();
+    if (reply?.version === SHELL_VERSION || document.getElementById('n-update')) return;
     ui.notices.append(el('p', { id: 'n-update', class: 'notice info' }, t('update.ready'), ' ',
       el('button', { type: 'button', class: 'btn-quiet', text: t('update.reload'), onclick: () => location.reload() })));
   });

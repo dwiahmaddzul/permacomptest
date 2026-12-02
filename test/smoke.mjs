@@ -17,6 +17,15 @@ const browser = await puppeteer.launch({
 });
 const log = (...a) => console.log('[smoke]', ...a);
 
+// The service worker serves the page from a versioned set: both version names must match.
+{
+  const { readFileSync } = await import('node:fs');
+  const sw = readFileSync('sw.js', 'utf8').match(/const SHELL = '([^']+)'/)?.[1];
+  const app = readFileSync('js/app.js', 'utf8').match(/const SHELL_VERSION = '([^']+)'/)?.[1];
+  log('shell versions', sw, app, sw === app ? 'match' : 'MISMATCH');
+  if (sw !== app) process.exitCode = 1;
+}
+
 async function open(url, viewport) {
   const page = await browser.newPage();
   await page.setViewport(viewport);

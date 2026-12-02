@@ -240,6 +240,7 @@ Any static server works; Node 18 or newer is only needed for the helper scripts.
 npm install                       # runtime packages and the test driver
 npm run vendor                    # refresh vendor/ from node_modules
 bash kernels/build.sh             # rebuild wasm/kernels-*.wasm (clang with the wasm32 target + wasm-ld)
+# after changing any page file: bump SHELL in sw.js and SHELL_VERSION in js/app.js together
 python3 scripts/export_models.py  # re-export the YOLO models (needs ultralytics, onnx, onnxslim)
 python3 -I scripts/export_audio_model.py --name mn04_as --weights mn04_as_mAP_432.pt \
   --labels class_labels_indices.csv --out models/efficientat-mn04.onnx
