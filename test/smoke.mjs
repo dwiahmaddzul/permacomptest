@@ -279,7 +279,9 @@ log('offline state online:', await p3.$eval('#offlineState', (e) => e.textConten
 // A real outage: stop the static server (emulated offline mode can bypass the service worker).
 const serverDown = (() => { try { execSync("kill $(pgrep -f '[s]cripts/serve.mjs --no-coi')"); return true; } catch { return false; } })();
 await new Promise((r) => setTimeout(r, 500));
-await p3.reload({ waitUntil: 'load' });
+// Open the page again, as from a home-screen icon (a headless reload during an
+// outage can skip the service worker and is not what a person does).
+await p3.goto('http://localhost:8081/?offline=1', { waitUntil: 'load' });
 await p3.waitForFunction(() => document.documentElement.classList.contains('ready'), { timeout: 30000 });
 await p3.evaluate(() => window.permacomptest.runAll());
 log('offline run (server stopped): isolated', await p3.evaluate(() => self.crossOriginIsolated), '| errors', await p3.evaluate(() => JSON.stringify(window.permacomptest.state.R.errors)), '| grade', await p3.$eval('.grade-level', (e) => e.textContent).catch(() => '(none)'));
