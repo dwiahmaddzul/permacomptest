@@ -101,10 +101,14 @@ export function fmtMs(ms, lang = 'id') {
   return `${fmt(ms / 1000, lang, ms < 10000 ? 2 : 1)} s`;
 }
 
+// Relative file paths start at the page's base address (the site root on
+// every page, /optimize/ included, through <base href>).
+const absUrl = (url) => new URL(url, typeof document !== 'undefined' ? document.baseURI : self.location.href).href;
+
 // Fetch with progress and an explicit Cache Storage copy, so a second run
 // (or an offline run) does not download the file again.
 export async function fetchCached(url, { onProgress, signal, cacheName = 'pct-files-v1' } = {}) {
-  const abs = new URL(url, location.href).href;
+  const abs = absUrl(url);
   let cache = null;
   try {
     cache = await caches.open(cacheName);
@@ -150,7 +154,7 @@ export async function fetchCached(url, { onProgress, signal, cacheName = 'pct-fi
 export async function isCached(url, cacheName = 'pct-files-v1') {
   try {
     const c = await caches.open(cacheName);
-    return !!(await c.match(new URL(url, location.href).href));
+    return !!(await c.match(absUrl(url)));
   } catch { return false; }
 }
 

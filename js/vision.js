@@ -9,6 +9,9 @@ export const VISION_MODELS = {
   yolo11n: { task: 'detect', file: 'models/yolo11n.onnx', labels: 'models/yolo11n.labels.json', bytes: 11525576, wire: 9360000, gflops: { 320: 1.62, 640: 6.54 }, sizes: [320, 640] },
   'yolo26n-pose': { task: 'pose', file: 'models/yolo26n-pose.onnx', labels: 'models/yolo26n-pose.labels.json', bytes: 12692683, wire: 10440000, gflops: { 320: 1.87, 640: 7.57 }, sizes: [320, 640] },
   'yolo26n-seg': { task: 'segment', file: 'models/yolo26n-seg.onnx', labels: 'models/yolo26n-seg.labels.json', bytes: 11987086, wire: 9760000, gflops: { 320: 2.29, 640: 9.25 }, sizes: [320, 640] },
+  // int8 version of yolo26n (scripts/quantize_models.py). Not part of the benchmark:
+  // the /optimize page measures it against yolo26n and the live camera can use it.
+  'yolo26n-int8': { task: 'detect', file: 'models/yolo26n-int8.onnx', labels: 'models/yolo26n.labels.json', bytes: 4285039, wire: 2630000, gflops: { 320: 1.35, 640: 5.48 }, sizes: [320, 640], variantOf: 'yolo26n', precision: 'int8' },
 };
 
 // Masks are only kept in memory for drawing; they never go into reports.
@@ -79,7 +82,7 @@ function srcSize(img) {
 }
 
 // Letterbox into s x s with grey (114) padding, like Ultralytics does.
-function letterbox(img, s) {
+export function letterbox(img, s) {
   const c = makeCanvas(s, s);
   const g = c.getContext('2d', { willReadFrequently: true });
   g.fillStyle = 'rgb(114,114,114)';

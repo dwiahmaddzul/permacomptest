@@ -21,7 +21,7 @@ const log = (...a) => console.log('[smoke]', ...a);
 {
   const { readFileSync } = await import('node:fs');
   const sw = readFileSync('sw.js', 'utf8').match(/const SHELL = '([^']+)'/)?.[1];
-  const app = readFileSync('js/app.js', 'utf8').match(/const SHELL_VERSION = '([^']+)'/)?.[1];
+  const app = readFileSync('js/version.js', 'utf8').match(/const SHELL_VERSION = '([^']+)'/)?.[1];
   log('shell versions', sw, app, sw === app ? 'match' : 'MISMATCH');
   if (sw !== app) process.exitCode = 1;
 }
@@ -332,6 +332,69 @@ log('chat kept (numbers only):', await p5.evaluate(async () => {
   return `${Object.keys(window.permacomptest.state.R.live.chat).join(',')} | question in report: ${/Halo|hornbill|enggang/.test(json)}`;
 }));
 await p5.close();
+
+// /optimize: measure FP32 against int8, pick int8 for both (whatever this machine
+// suggests), and check that the live camera and the station then load int8.
+const p6 = await open('http://localhost:8080/optimize/', phone);
+log('optimize idle:', await p6.$eval('#lcdRows', (e) => e.innerText.replace(/\n+/g, ' | ')));
+log('optimize sizes match models/variants.json:', await p6.evaluate(async () => {
+  const v = (await (await fetch('models/variants.json')).json()).variants;
+  const { VISION_MODELS } = await import('/js/vision.js');
+  const { AUDIO_MODELS } = await import('/js/audio.js');
+  return v['yolo26n-int8'].bytes === VISION_MODELS['yolo26n-int8'].bytes && v['efficientat-mn04-int8'].bytes === AUDIO_MODELS['efficientat-mn04-int8'].bytes;
+}));
+await p6.click('#runBtn');
+await p6.waitForFunction(() => window.permacomptestOptimize.state.running === true, { timeout: 5000, polling: 100 });
+await p6.waitForFunction(() => window.permacomptestOptimize.state.running === false, { timeout: 240000, polling: 500 });
+log('optimize measured:', await p6.$eval('#lcdStatus', (e) => e.textContent), '|', await p6.$eval('#lcdRows', (e) => e.innerText.replace(/\n+/g, ' | ')));
+log('optimize suggestions:', await p6.$$eval('.opt-card', (cs) => cs.map((c) => c.querySelector('.opt-verdict').innerText.replace(/\n+/g, ' ')).join(' || ')));
+await p6.screenshot({ path: `${out}/06-optimize-phone.png`, fullPage: true });
+await p6.click('input[name="pick-det"][value="yolo26n-int8"]');
+await p6.click('input[name="pick-sound"][value="efficientat-mn04-int8"]');
+await p6.click('#applyBtn');
+log('optimize applied:', await p6.$eval('#applyStatus', (e) => e.textContent));
+log('optimize json:', await p6.evaluate(() => {
+  const f = window.permacomptestOptimize.resultFile();
+  return `${f.schema}, ${f.threads} threads, in use ${JSON.stringify(f.in_use)}, det x${f.detection.int8_speedup} (${f.detection.int8_faster_rounds}) f1 ${f.detection.agreement.f1}, sound x${f.sound.int8_speedup} top1 ${f.sound.agreement.top1}`;
+}));
+await p6.close();
+const p7 = await open('http://localhost:8080/', phone);
+const cam7 = '.live-card[data-live="camera"]';
+await p7.$eval(cam7, (d) => { d.open = true; });
+await p7.click(`${cam7} .live-start`);
+await p7.waitForSelector(`${cam7} .consent`, { timeout: 5000 });
+await p7.click(`${cam7} .consent .btn-agree`);
+await p7.waitForFunction((c) => document.querySelector(`${c} .live-result`)?.textContent, { timeout: 90000, polling: 500 }, cam7);
+log('live camera after optimize:', await p7.evaluate(() => window.permacomptest.state.R.live.camera.model), '|', await p7.$eval(`${cam7} .live-result`, (e) => e.textContent));
+await p7.evaluate(() => {
+  const s = document.getElementById('st-interval');
+  s.append(new Option('2', '2'));
+  s.value = '2';
+  document.getElementById('st-mode').value = 'model';
+});
+const st7 = '.live-card[data-live="station"]';
+await p7.$eval(st7, (d) => { d.open = true; });
+await p7.click(`${st7} .live-start`);
+await p7.waitForSelector(`${st7} .consent`, { timeout: 5000 });
+await p7.click(`${st7} .consent .btn-agree`);
+await new Promise((r) => setTimeout(r, 12000));
+await p7.click(`${st7} .live-stop`);
+await p7.waitForFunction((c) => document.querySelector(`${c} .live-result`)?.textContent, { timeout: 10000 }, st7);
+log('station after optimize:', await p7.evaluate(async () => {
+  const { loadLog } = await import('/js/station.js');
+  const log = loadLog();
+  const start = [...log].reverse().find((x) => x.type === 'start');
+  const tagged = log.filter((x) => x.type === 'entry' && x.t >= start.t && x.top).length;
+  return `${start.mode} with ${start.model}, ${tagged} tagged windows`;
+}), '|', await p7.$eval(`${st7} .live-result`, (e) => e.textContent));
+await p7.close();
+// Same page through the service worker on the header-less host, typed without the slash.
+const p8 = await browser.newPage();
+p8.on('pageerror', (e) => log('p8 pageerror:', e.message));
+await p8.goto('http://localhost:8081/optimize', { waitUntil: 'load' });
+await p8.waitForFunction(() => document.documentElement.classList.contains('ready'), { timeout: 30000 });
+log('optimize via service worker:', p8.url(), '| isolated', await p8.evaluate(() => self.crossOriginIsolated), '| home link', await p8.$eval('.top-link', (a) => a.href), '| skip link', await p8.$eval('.skip', (a) => a.href));
+await p8.close();
 
 // Dark mode screenshot
 const p4 = await browser.newPage();

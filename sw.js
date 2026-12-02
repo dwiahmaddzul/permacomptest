@@ -6,13 +6,14 @@
       offers a reload.
    3. Keeps big immutable files (models, runtimes, kernels) after the first download (cache first).
    Cross-origin requests (Hugging Face model downloads) are not touched. */
-const SHELL = 'pct-shell-v8'; // must match SHELL_VERSION in js/app.js
+const SHELL = 'pct-shell-v9'; // must match SHELL_VERSION in js/version.js
 const FILES = 'pct-files-v1'; // the page uses the same name in js/util.js
 const SHELL_URLS = [
   './', 'index.html', 'coi.js', 'css/style.css', 'favicon.svg', 'manifest.webmanifest',
   'js/app.js', 'js/util.js', 'js/i18n.js', 'js/probe.js', 'js/cpu.js', 'js/cpu-worker.js',
   'js/vision.js', 'js/audio.js', 'js/soundscape.js', 'js/station.js', 'js/serial.js', 'js/sensors.js', 'js/camera.js', 'js/llm.js', 'js/verdict.js', 'js/report.js', 'js/chart.js',
-  'js/tune.js', 'js/ort-tune-worker.js', 'js/chat.js',
+  'js/tune.js', 'js/ort-tune-worker.js', 'js/chat.js', 'js/version.js', 'js/profile.js', 'js/variants.js',
+  'optimize/', 'optimize/index.html', 'js/optimize.js',
   'vendor/wasm-feature-detect/index.js',
 ];
 const FILE_PATH = /\/(vendor|models|wasm|assets)\//;
@@ -54,7 +55,14 @@ async function cacheFirst(req) {
 // that set is missing (for example when the install ran without a connection).
 async function shellFirst(req) {
   const cache = await caches.open(SHELL);
-  const hit = (await cache.match(req, { ignoreSearch: true })) || (req.mode === 'navigate' ? await cache.match('index.html') : null);
+  let hit = await cache.match(req, { ignoreSearch: true });
+  if (!hit && req.mode === 'navigate') {
+    // /optimize without the slash: send the browser to the page's real address,
+    // so its relative links work. Anything else unknown gets the main page.
+    const url = new URL(req.url);
+    if (!url.pathname.endsWith('/') && (await cache.match(url.pathname + '/'))) return Response.redirect(new URL(url.pathname + '/' + url.search, url).href, 301);
+    hit = await cache.match('index.html');
+  }
   if (hit) return isolate(hit);
   const res = await fetch(req);
   if (res.ok && res.status === 200) cache.put(req, res.clone()).catch(() => undefined);

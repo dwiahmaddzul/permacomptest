@@ -1,0 +1,53 @@
+{
+  "schema": "permacomptest-variants/1",
+  "tool": "onnxruntime 1.29.0 quantize_static, QDQ, per-channel int8 weights, uint8 activations, percentile calibration (99.999)",
+  "variants": {
+    "yolo26n-int8": {
+      "base": "yolo26n",
+      "precision": "int8",
+      "bytes": 4285039,
+      "wire": 2629915,
+      "quantized": "Conv and MatMul layers; the first convolution and the detection head stay FP32",
+      "calibration": "coco128 images 1-64 at 320 px",
+      "eval": {
+        "dataset": "coco128 images 65-128 with their labels",
+        "640": {
+          "map50": {
+            "base": 0.6307,
+            "variant": 0.6302
+          },
+          "map50_95": {
+            "base": 0.4783,
+            "variant": 0.4709
+          },
+          "agreement_f1": 0.9583
+        },
+        "320": {
+          "map50": {
+            "base": 0.5271,
+            "variant": 0.5156
+          },
+          "map50_95": {
+            "base": 0.4002,
+            "variant": 0.3948
+          },
+          "agreement_f1": 0.9449
+        }
+      }
+    },
+    "efficientat-mn04-int8": {
+      "base": "efficientat-mn04",
+      "precision": "int8",
+      "bytes": 2389873,
+      "wire": 1744726,
+      "quantized": "pointwise (1x1) convolutions and the classifier; the log-mel front-end, first, depthwise and squeeze-excitation layers stay FP32",
+      "calibration": "ESC-50 folds 1-2, two clips per class (100 clips)",
+      "eval": {
+        "dataset": "ESC-50 fold 5, two clips per class (100 clips), compared with FP32",
+        "top1_agree": 0.97,
+        "top5_overlap": 0.926,
+        "mean_abs_diff": 0.00041
+      }
+    }
+  }
+}

@@ -85,8 +85,10 @@ export function logToCsv(log) {
 
 export class ListeningStation {
   // mode: 'indices' (no model, lightest) | 'model' (indices + EfficientAT mn04)
-  constructor({ mode = 'indices', intervalSec = 60, windowSec = 5, threads = 1, adaptive = true, onEntry, onStatus } = {}) {
+  // model: which mn04 file to tag with ('efficientat-mn04' or the int8 version from /optimize)
+  constructor({ mode = 'indices', intervalSec = 60, windowSec = 5, threads = 1, adaptive = true, model = 'efficientat-mn04', onEntry, onStatus } = {}) {
     this.mode = mode;
+    this.model = model;
     this.adaptive = adaptive;
     this.level = 0;
     this.intervalSec = Math.max(2, intervalSec);
@@ -133,7 +135,7 @@ export class ListeningStation {
     this.running = true;
     this.started = Date.now();
     this.lastTick = Date.now();
-    this.log.push({ type: 'start', t: Date.now(), mode: this.mode, interval: this.intervalSec, window: this.windowSec, sr: this.sr });
+    this.log.push({ type: 'start', t: Date.now(), mode: this.mode, interval: this.intervalSec, window: this.windowSec, sr: this.sr, ...(this.mode === 'model' ? { model: this.model } : {}) });
     saveLog(this.log);
     this.onStatus?.('listening');
     this.timer = setInterval(() => this.tick(), 1000);
@@ -185,7 +187,7 @@ export class ListeningStation {
       const entry = { type: 'entry', t: now, aci: idx.aci, ndsi: idx.ndsi, dbfs: idx.dbfs };
       if (this.mode === 'model' && eff.level < 2) {
         const x = await resampleTo(win, this.sr, AUDIO_SR);
-        const r = await classifySamples('efficientat-mn04', x, this.threads);
+        const r = await classifySamples(this.model, x, this.threads);
         entry.top = r.pred[0]?.label;
         entry.topScore = r.pred[0]?.score;
         entry.eco = r.eco.filter((e) => ECO_CLASSES.includes(e.label)).map((e) => e.label);

@@ -70,7 +70,7 @@ export function summaryText(report, items, t, lang) {
   if (h) L.push(`${lang === 'id' ? 'AI sensor' : 'Sensor AI'}: ${fmt(h.perWindowUs, lang, 0)} µs/${lang === 'id' ? 'jendela' : 'window'}, ${lang === 'id' ? 'latih' : 'train'} RF ${fmtMs(h.trainMs, lang)}`);
   const lv = report.live || {};
   if (lv.chat?.ok && Number.isFinite(lv.chat.tg)) L.push(`${lang === 'id' ? 'Ngobrol langsung' : 'Live chat'}: ${lv.chat.name}, ${fmt3(lv.chat.tg, lang)} tok/s`);
-  if (lv.camera?.ok && Number.isFinite(lv.camera.fps)) L.push(`${lang === 'id' ? 'Kamera langsung' : 'Live camera'}: ${fmt3(lv.camera.fps, lang)} FPS`);
+  if (lv.camera?.ok && Number.isFinite(lv.camera.fps)) L.push(`${lang === 'id' ? 'Kamera langsung' : 'Live camera'}: ${fmt3(lv.camera.fps, lang)} FPS${/-int8$/.test(lv.camera.model || '') ? ' (int8)' : ''}`);
   if (lv.motion?.ok) L.push(`${lang === 'id' ? 'Sensor gerak' : 'Motion sensors'}: ${fmt(lv.motion.hz, lang, 0)} Hz${lv.motion.gyro ? ' + gyro' : ''}`);
   if (lv.gps?.ok) L.push(`GPS: ${fmt(lv.gps.ttffMs / 1000, lang, 1)} s, ±${fmt(lv.gps.accMedian, lang, 0)} m`);
   for (const m of report.llm || []) {

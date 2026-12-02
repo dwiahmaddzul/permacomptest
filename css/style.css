@@ -693,3 +693,42 @@ tbody th { font-weight: 400; }
   min-height: 3.2rem;
 }
 .chat-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+
+/* ---------------------------------------------------------------- optimize page */
+.top-link { margin-left: auto; font-size: var(--step--1); color: var(--muted); white-space: nowrap; }
+.top-link:hover { color: var(--ink); }
+@media (max-width: 34rem) {
+  /* Phones: the link drops under the language button instead of squeezing the wordmark. */
+  .top { flex-wrap: wrap; row-gap: 0.15rem; }
+  .top-link { order: 3; flex-basis: 100%; text-align: right; }
+}
+.opt-models, .opt-apply { padding-top: 2.4rem; }
+.opt-card { border-top: 1px solid var(--rule); padding-top: 0.9rem; }
+.opt-card-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.2rem 1rem; }
+.opt-card-head h3 { margin: 0; }
+.opt-include { min-height: 2rem; font-size: var(--step--1); color: var(--muted); }
+.opt-vers { list-style: none; padding: 0; margin: 0.6rem 0 0.4rem; display: grid; gap: 0.75rem; }
+.opt-ver-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.8rem; }
+.opt-ver-head strong { font-weight: 600; }
+.opt-ver-time { font-family: var(--font-gauge); font-stretch: condensed; font-variant-numeric: tabular-nums; }
+.opt-track { height: 6px; margin: 0.3rem 0 0.25rem; background: var(--grid); }
+.opt-bar { display: block; height: 100%; width: var(--w, 0%); border-radius: 0 4px 4px 0; background: var(--series); }
+.opt-ver-meta { margin: 0; color: var(--muted); font-size: var(--step--1); }
+.opt-muted { color: var(--muted); }
+.opt-verdict { margin: 0.4rem 0 0.2rem; }
+.opt-verdict .v { border-bottom: 0; }
+.opt-choice { border: 0; padding: 0; margin: 0.2rem 0 0.4rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 1.2rem; }
+.opt-choice legend { padding: 0; margin-bottom: 0.1rem; font-weight: 600; font-size: var(--step--1); }
+.opt-sugg {
+  font-family: var(--font-gauge);
+  font-stretch: condensed;
+  font-size: var(--step--1);
+  padding: 0 0.4rem;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--good) 16%, transparent);
+}
+.opt-detail { margin: 0.2rem 0 0.6rem; }
+.opt-detail summary { cursor: pointer; color: var(--muted); font-size: var(--step--1); }
+.opt-detail .hint { margin: 0.4rem 0 0.2rem; }
+.opt-apply .tune-actions { margin-top: 0.8rem; }
+#applyStatus:empty { display: none; }

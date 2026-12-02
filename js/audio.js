@@ -13,6 +13,8 @@ export const AUDIO_SR = 32000;
 export const AUDIO_MODELS = {
   'efficientat-mn04': { name: 'EfficientAT mn04', file: 'models/efficientat-mn04.onnx', bytes: 4288834, wire: 3675000, params: 0.98, map: 43.2 },
   'efficientat-mn10': { name: 'EfficientAT mn10', file: 'models/efficientat-mn10.onnx', bytes: 19832734, wire: 18160000, params: 4.88, map: 47.1 },
+  // int8 version of mn04 for /optimize and the listening station (scripts/quantize_models.py).
+  'efficientat-mn04-int8': { name: 'EfficientAT mn04 int8', file: 'models/efficientat-mn04-int8.onnx', bytes: 2389873, wire: 1745000, params: 0.98, variantOf: 'efficientat-mn04', precision: 'int8' },
 };
 
 const LABELS_URL = 'models/audioset.labels.json';

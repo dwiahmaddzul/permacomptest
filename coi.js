@@ -12,7 +12,9 @@
     store.setItem(KEY, '1');
     window.location.reload();
   };
-  navigator.serviceWorker.register('sw.js').then(function () {
+  // sw.js sits next to this script, whichever page loads it (/, /optimize/).
+  var me = document.currentScript && document.currentScript.src;
+  navigator.serviceWorker.register(me ? new URL('sw.js', me).href : 'sw.js').then(function () {
     if (window.crossOriginIsolated) return;
     if (navigator.serviceWorker.controller) reloadOnce();
     else navigator.serviceWorker.addEventListener('controllerchange', reloadOnce);

@@ -85,7 +85,7 @@ function draw(canvas, video, tracks, colors) {
 
 // Run for `seconds` (or until signal aborts). The first two seconds warm up and
 // are left out of the speed numbers. onStatus: 'camera' | 'model' | 'running'.
-export async function runCameraLive({ video, canvas, seconds = 15, threads, size = 320, colors, onStatus, onTick, signal } = {}) {
+export async function runCameraLive({ video, canvas, seconds = 15, threads, size = 320, model = 'yolo26n', colors, onStatus, onTick, signal } = {}) {
   onStatus?.('camera');
   const stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: { ideal: 'environment' }, width: { ideal: 640 }, height: { ideal: 480 } },
@@ -98,7 +98,7 @@ export async function runCameraLive({ video, canvas, seconds = 15, threads, size
     video.srcObject = stream;
     await video.play();
     onStatus?.('model');
-    det = await createDetector('yolo26n', { threads, size, signal });
+    det = await createDetector(model, { threads, size, signal });
     onStatus?.('running');
     const tracker = new IouTracker();
     const loop = [];
@@ -137,6 +137,7 @@ export async function runCameraLive({ video, canvas, seconds = 15, threads, size
       width: video.videoWidth,
       height: video.videoHeight,
       size,
+      model,
       ids: tracker.nextId - 1,
       maxTracks,
     };

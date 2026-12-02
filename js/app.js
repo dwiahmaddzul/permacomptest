@@ -16,11 +16,10 @@ import { readBoard, serialSupported } from './serial.js';
 import { capabilityMap, verdicts, estimates, secondLife, deviceGrade, bestDetFps } from './verdict.js';
 import { buildReport, downloadJson, summaryText, encodeShare, decodeShare, copyText, fmtDate } from './report.js';
 import { lineChart, barChart } from './chart.js';
+import { loadProfile, saveProfile } from './profile.js';
+import { chosenModel } from './variants.js';
+import { VERSION, SHELL_VERSION } from './version.js';
 
-const VERSION = '1.3.0';
-// Must match SHELL in sw.js: bump both whenever a page file changes, or the
-// service worker keeps serving the old files.
-const SHELL_VERSION = 'pct-shell-v8';
 const TEST_IMAGE = 'assets/bus.jpg';
 
 const state = {
@@ -57,16 +56,9 @@ function grab() {
 
 const lang = () => getLang();
 
-// ------------------------------------------------------------------ Setel profile
-// Settings applied from Setel mode live in this browser and only for this device.
-const PROFILE_KEY = 'pct-profile';
-function loadProfile() {
-  try {
-    const p = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null');
-    if (p && p.v === 1 && (!p.cores || p.cores === (navigator.hardwareConcurrency || null))) return p;
-  } catch { /* nothing saved */ }
-  return null;
-}
+// ------------------------------------------------------------------ Device profile
+// Settings applied from Setel mode and from /optimize live in this browser and
+// only for this device (js/profile.js).
 const ortThreads = () => state.profile?.threads?.ort || defaultThreads();
 const llmThreads = () => state.profile?.threads?.llm || defaultThreads();
 const varName = (v) => t(`var.${v}`);
@@ -1082,7 +1074,7 @@ function liveText(key, r) {
     return t('live.cam.res', {
       fps: Number.isFinite(r.fps) ? fmt3(r.fps, L) : '?', w: r.width, h: r.height, s: r.size,
       inf: r.infer ? fmtMs(r.infer.median, L) : '?', loop: r.loop ? fmtMs(r.loop.median, L) : '?', ids: r.ids,
-    });
+    }) + (/-int8$/.test(r.model || '') ? ` ${t('live.cam.int8')}` : '');
   }
   if (key === 'motion') {
     return t('live.motion.res', {
@@ -1199,13 +1191,14 @@ async function runLive(key, card) {
         video: e.video, canvas: e.canvas, seconds: 15, signal: ac.signal,
         threads: state.device?.coi ? ortThreads() : 1,
         size: state.profile?.det?.track || 320,
+        model: chosenModel('det', state.profile),
         colors: { box: css.getPropertyValue('--det-box').trim() || '#2F6FA3', text: '#ffffff' },
         onStatus: (s) => { e.status.textContent = s === 'camera' ? t('live.cam.opening') : s === 'model' ? t('live.cam.loading') : ''; },
         onTick: ({ fps, tracks, ids }) => {
           e.status.textContent = fps == null ? t('live.cam.warm', { n: tracks }) : t('live.cam.running', { fps: fmt3(fps, L), n: tracks, ids });
         },
       });
-      state.cached.vision.yolo26n = true;
+      state.cached.vision[chosenModel('det', state.profile)] = true;
       state.cached.ort = true;
     }
   } catch (err) {
@@ -1271,6 +1264,7 @@ function stationText(r) {
   else s = t('live.station.summaryNoBatt', vars);
   const eco = Object.entries(r.eco || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} (${v})`);
   if (eco.length) s += t('live.station.eco', { list: eco.join(', ') });
+  if (/-int8$/.test(r.model || '')) s += ` ${t('live.station.int8')}`;
   return s;
 }
 
@@ -1345,7 +1339,7 @@ async function offlineReadiness() {
   const w = state.device?.wasm || {};
   const kern = ['scalar', w.simd && 'simd', w.relaxedSimd && 'relaxed'].filter(Boolean).map((v) => `wasm/kernels-${v}.wasm`);
   out.kernels = (await Promise.all(kern.map((u) => isCached(u)))).every(Boolean);
-  const modelFiles = ['vendor/ort/ort.wasm.min.mjs', 'vendor/ort/ort-wasm-simd-threaded.mjs', 'vendor/ort/ort-wasm-simd-threaded.wasm', AUDIO_MODELS['efficientat-mn04'].file, 'models/audioset.labels.json'];
+  const modelFiles = ['vendor/ort/ort.wasm.min.mjs', 'vendor/ort/ort-wasm-simd-threaded.mjs', 'vendor/ort/ort-wasm-simd-threaded.wasm', AUDIO_MODELS[chosenModel('sound', state.profile)].file, 'models/audioset.labels.json'];
   out.model = (await Promise.all(modelFiles.map((u) => isCached(u)))).every(Boolean);
   return out;
 }
@@ -1431,6 +1425,7 @@ async function runStation(card) {
   const st = new ListeningStation({
     mode, intervalSec: interval, windowSec: 5, adaptive,
     threads: state.device?.coi ? ortThreads() : 1,
+    model: chosenModel('sound', state.profile),
     onEntry: (x) => {
       if (x.type === 'gap') { e.status.textContent = t('live.station.gap', { s: x.gapSec }); return; }
       if (x.type === 'adapt') { e.status.textContent = t(`live.station.adapt${x.level}`, { every: everyText(x.interval) }); return; }
@@ -1461,9 +1456,9 @@ async function runStation(card) {
     const sum = summarizeLog(lastSession(st.log));
     const R = ensureOwnResults();
     if (err) R.live.station = { ok: false, error: err };
-    else if (sum) R.live.station = { ok: true, mode, interval, ...sum };
+    else if (sum) R.live.station = { ok: true, mode, interval, ...(mode === 'model' ? { model: st.model } : {}), ...sum };
     e.status.textContent = '';
-    e.result.textContent = err ? liveText('station', R.live.station) : stationText(sum);
+    e.result.textContent = err ? liveText('station', R.live.station) : stationText(sum ? R.live.station : null);
     e.start.hidden = false;
     e.start.textContent = t('live.again');
     e.stop.hidden = true;
@@ -1760,16 +1755,15 @@ function renderTune(R) {
 
   let actions = null;
   if (!shared) {
-    const status = el('p', { class: 'hint tune-status', 'aria-live': 'polite', text: state.profile ? t('tune.active', { k: state.profile.threads.ort }) : '' });
-    const reset = el('button', { type: 'button', class: 'btn-quiet tune-reset', text: t('tune.reset'), hidden: !state.profile });
+    const status = el('p', { class: 'hint tune-status', 'aria-live': 'polite', text: state.profile?.threads ? t('tune.active', { k: state.profile.threads.ort }) : '' });
+    const reset = el('button', { type: 'button', class: 'btn-quiet tune-reset', text: t('tune.reset'), hidden: !state.profile?.threads });
     const apply = el('button', { type: 'button', class: 'btn-quiet tune-apply', text: t('tune.apply') });
     apply.addEventListener('click', () => {
       status.textContent = applyProfile(rec);
       reset.hidden = false;
     });
     reset.addEventListener('click', () => {
-      try { localStorage.removeItem(PROFILE_KEY); } catch { /* ignore */ }
-      state.profile = null;
+      state.profile = saveProfile({}, { drop: 'setel', base: state.profile });
       status.textContent = t('tune.resetDone');
       reset.hidden = true;
     });
@@ -1784,7 +1778,8 @@ function renderTune(R) {
       a.click();
       setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     });
-    actions = [el('div', { class: 'tune-actions' }, apply, dl, reset), status];
+    actions = [el('div', { class: 'tune-actions' }, apply, dl, reset), status,
+      el('p', { class: 'hint tune-next' }, t('tune.optimize'), ' ', el('a', { href: 'optimize/', text: t('tune.optimizeLink') }))];
   }
   return el('section', { class: 'res tune', 'aria-labelledby': 'tune-h' },
     el('h3', { id: 'tune-h', text: t('tune.title') }),
@@ -1798,13 +1793,11 @@ function renderTune(R) {
 }
 
 function applyProfile(rec) {
-  const p = {
-    v: 1, at: Date.now(), cores: navigator.hardwareConcurrency || null,
+  const p = saveProfile({
     threads: { ort: rec.threads.ort, llm: rec.threads.llm },
     det: { track: rec.det.track?.size || null, count: rec.det.count?.size || null, trap: rec.det.trap?.size || null },
     station: { ...rec.station },
-  };
-  try { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch { /* private mode: still used until reload */ }
+  }, { base: state.profile });
   state.profile = p;
   $('#st-mode').value = rec.station.mode;
   $('#st-interval').value = String(rec.station.interval);

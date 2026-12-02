@@ -22,6 +22,23 @@ models and are used for the "estimates for other models" table.
 
 Licence: AGPL-3.0 (Ultralytics). See `../THIRD_PARTY_NOTICES.md`.
 
+# int8 versions (for /optimize)
+
+| File | From | Size |
+|---|---|---|
+| `yolo26n-int8.onnx` | `yolo26n.onnx` | 4.3 MB |
+| `efficientat-mn04-int8.onnx` | `efficientat-mn04.onnx` | 2.4 MB |
+
+Made with `scripts/quantize_models.py` (ONNX Runtime static quantization, QDQ,
+int8 weights per channel, uint8 activations, percentile calibration).
+`variants.json` records what was quantized, the calibration data and the
+accuracy on held-out data. YOLO26n was calibrated on coco128 images 1 to 64
+(COCO, via Ultralytics) and scored on images 65 to 128; EfficientAT mn04 was
+calibrated on 100 ESC-50 clips (K. J. Piczak, 2015, CC BY-NC 3.0) and compared
+on 100 others. The images and clips are only read when making the files and are
+not part of this repository. The int8 files keep the licence of the model they
+come from.
+
 # Sound models
 
 | File | Task | Input | Parameters | AudioSet mAP | Size |

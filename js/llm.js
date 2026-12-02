@@ -95,11 +95,8 @@ export async function createWllama() {
   return w;
 }
 
-export function defaultThreads() {
-  const hc = navigator.hardwareConcurrency || 1;
-  if (hc <= 4) return hc;
-  return Math.min(8, Math.max(4, Math.floor(hc / 2)));
-}
+// Shared with the other pages; lives in profile.js.
+export { defaultThreads } from './profile.js';
 
 // Which model files are already in the browser's storage?
 export async function cachedModels() {

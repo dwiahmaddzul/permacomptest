@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- Every relative path on this page starts at the site root, like on the main page. -->
+  <base href="../">
+  <title>Optimalkan model untuk HP ini | PermaCompTest</title>
+  <meta name="description" content="Bandingkan versi FP32 dan int8 YOLO26n dan EfficientAT di HP ini, lalu pakai yang paling pas untuk kamera langsung dan stasiun dengar. Compare FP32 and int8 model versions on this device.">
+  <meta name="theme-color" content="#E4E9DD" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#151A13" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="css/style.css">
+  <script>
+    (function () {
+      try { new Function('var a = { b: 1 }; a.c ??= a?.b; return a.c;')(); }
+      catch (e) { document.documentElement.className += ' too-old'; }
+    })();
+  </script>
+  <script src="coi.js"></script>
+  <script type="module" src="js/optimize.js"></script>
+</head>
+<body class="opt-page">
+  <a class="skip" href="#opt-models" data-i18n="opt.skip">Langsung ke model</a>
+
+  <header class="top">
+    <a class="wordmark" href="./" aria-label="PermaCompTest">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="7" y="2.5" width="18" height="27" rx="3.5"/><rect class="mark-screen" x="10" y="6" width="12" height="12" rx="1"/><path class="mark-leaf" d="M16 25.5c0-3.4 1.8-5.6 5-6.2-.3 3.3-2.1 5.4-5 6.2Zm0 0c0-2.5-1.3-4.1-3.7-4.6.2 2.4 1.5 4 3.7 4.6Z"/></svg>
+      <span>PermaCompTest</span>
+    </a>
+    <a class="top-link" href="./" data-i18n="nav.home">Uji utama</a>
+    <button class="lang" id="langBtn" type="button" data-i18n="lang.switch">English</button>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="h1">
+      <h1 id="h1" data-i18n="opt.h1">Pilih versi model yang paling pas untuk HP ini</h1>
+      <p class="lead" data-i18n="opt.lead"></p>
+
+      <div class="device" role="group" data-i18n-label="opt.lcd">
+        <div class="lcd" id="lcd">
+          <p class="lcd-status" id="lcdStatus" aria-live="polite">Membaca perangkat</p>
+          <dl class="lcd-rows" id="lcdRows"></dl>
+          <div class="lcd-meter" id="lcdMeter" hidden><span id="lcdFill"></span></div>
+        </div>
+        <div class="device-foot">
+          <button class="btn-run" id="runBtn" type="button" disabled data-i18n="opt.run">Ukur di HP ini</button>
+          <button class="btn-stop" id="stopBtn" type="button" hidden data-i18n="btn.stop">Hentikan</button>
+        </div>
+      </div>
+      <div class="notices" id="notices" aria-live="polite"></div>
+    </section>
+
+    <section class="opt-models" id="opt-models" aria-labelledby="opt-models-h">
+      <h2 id="opt-models-h" data-i18n="opt.models">Dua model, dua versi</h2>
+      <p class="hint" data-i18n="opt.modelsNote"></p>
+      <div id="optCards"></div>
+    </section>
+
+    <section class="opt-apply" aria-labelledby="opt-apply-h">
+      <h2 id="opt-apply-h" data-i18n="opt.apply.h">Pakai di fitur langsung</h2>
+      <p data-i18n="opt.apply.note"></p>
+      <div class="tune-actions">
+        <button type="button" class="btn-quiet" id="applyBtn" data-i18n="opt.apply">Pakai pilihan ini</button>
+        <button type="button" class="btn-quiet" id="jsonBtn" data-i18n="opt.download" hidden>Unduh hasil (JSON)</button>
+        <button type="button" class="btn-quiet" id="resetBtn" data-i18n="opt.reset" hidden>Kembali ke FP32</button>
+      </div>
+      <p class="hint" id="applyStatus" aria-live="polite"></p>
+    </section>
+
+    <section class="about" aria-labelledby="opt-how-h">
+      <h2 id="opt-how-h" data-i18n="opt.how.h">Cara versi int8 dibuat</h2>
+      <p data-i18n="opt.how.p1"></p>
+      <p data-i18n="opt.how.p2"></p>
+      <p data-i18n="opt.how.p3"></p>
+      <p data-i18n="opt.how.p4"></p>
+      <p class="credits"><span data-i18n="opt.how.source"></span> <a href="https://github.com/dwiahmaddzul/permacomptest/blob/main/scripts/quantize_models.py">scripts/quantize_models.py</a></p>
+    </section>
+  </main>
+
+  <p class="old-browser">Peramban ini terlalu lama untuk PermaCompTest. Perbarui peramban, atau coba Chrome atau Firefox terbaru.<br>This browser is too old for PermaCompTest. Update it, or try a recent Chrome or Firefox.</p>
+  <noscript><p class="old-browser show">PermaCompTest needs JavaScript. / PermaCompTest memerlukan JavaScript.</p></noscript>
+  <script nomodule>document.documentElement.className += ' too-old';</script>
+</body>
+</html>

@@ -6,7 +6,10 @@ detection, tracking, body pose, segmentation, sound and bioacoustics,
 lightweight sensor AI, small language models and a vision-language model, plus
 the raw CPU, memory and thermal numbers behind them. The result opens with a
 device grade, a level on a ladder of real jobs, and a Tune mode finds the
-thread count and input sizes that suit the device. Live tests read the real
+thread count and input sizes that suit the device. A separate page,
+[/optimize](https://permacomptest.dwiahmad.com/optimize/), measures FP32 and
+int8 versions of the detection and sound models on the device and lets the
+live features use the better one. Live tests read the real
 camera, motion sensors, GPS and microphone, each only after a plain-language
 consent step.
 
@@ -26,7 +29,8 @@ with no install, no account and no server-side processing.
 > penjelasan izin lebih dulu. Hasilnya dibuka dengan nilai perangkat (tingkat 1
 > sampai 7 pada tangga pekerjaan nyata), lalu peta kemampuan: tugas mana yang
 > sanggup, terbatas, atau tidak praktis. Mode Setel mencari jumlah thread dan
-> ukuran input terbaik untuk HP itu sendiri. Semua berjalan
+> ukuran input terbaik untuk HP itu sendiri, dan halaman Optimalkan model
+> (/optimize) membandingkan versi FP32 dan int8 modelnya di HP itu. Semua berjalan
 > di perangkat, tidak ada data yang dikirim ke server. Antarmuka tersedia dalam
 > Bahasa Indonesia dan English.
 
@@ -142,6 +146,55 @@ it (the ONNX Runtime thread count from the next page load). *Download profile*
 saves a `permacomptest-profile/1` JSON with the settings and the numbers behind
 them, for your own apps or firmware.
 
+## Optimise the model (/optimize)
+
+Tune changes how a model runs. `/optimize` changes the model itself: it offers
+an int8 version of the two models the live features use, measures both
+versions on the device, and suggests one per model.
+
+| Model | FP32 | int8 | Server test on held-out data |
+|---|---|---|---|
+| YOLO26n (live camera) | 10.8 MB (8.7 MB download) | 4.3 MB (2.6 MB download) | mAP50-95 0.400 to 0.395 at 320 px, 0.478 to 0.471 at 640 px (coco128 images 65 to 128); int8 boxes match FP32 boxes with F1 0.94 at 320 px |
+| EfficientAT mn04 (listening station) | 4.3 MB (3.7 MB download) | 2.4 MB (1.7 MB download) | same top class as FP32 in 97 of 100 ESC-50 clips (fold 5), top-5 overlap 0.93 |
+
+`scripts/quantize_models.py` makes them with ONNX Runtime static quantization
+(QDQ, int8 weights per channel, uint8 activations, ranges from calibration data
+at the 99.999th percentile) and writes `models/variants.json` with the numbers
+above. Only layers that tolerate it are quantized. In YOLO26n that is every
+convolution and matrix product except the first convolution and the detection
+head, calibrated at 320 px, the live camera size. In EfficientAT mn04 it is the
+1x1 convolutions and the classifier: quantizing the depthwise and
+squeeze-excitation layers as well changed the top class in about 1 clip in 8
+and ran slower in WebAssembly. Several variants were compared on the held-out
+data before choosing these.
+
+Whether int8 is faster depends on the processor and the browser. In headless
+Chrome on a 2-vCPU cloud machine, YOLO26n int8 took 62 ms against 84 ms with one
+thread, but both took about 45 ms with two; the int8 sound model was not
+faster. So the page measures instead of assuming:
+
+1. **Time** on the same input for both versions, in blocks of three runs with
+   the order flipped every round (so heat and background load hit both alike),
+   at the input size the live camera uses and on the station's 5 s window, with
+   the thread count from Tune if it was applied.
+2. **Agreement with FP32 on this device**: detections on four views of the test
+   photo (F1, same class and IoU of at least 0.5) and the top classes for six
+   synthetic sounds. This catches a browser whose int8 kernels misbehave; the
+   accuracy on labelled data is the server test above.
+3. **Suggestion**: int8 when it is at least 10% faster on the median, wins at
+   least two rounds out of three and still agrees with FP32 (boxes: F1 of at
+   least 0.8; sounds: the same top class on at least 5 of 6 and, on average,
+   3 of the top 5 shared). On a phone with 2 GB of RAM or less, int8 also wins
+   when it is about as fast, for the smaller file and memory. Otherwise FP32
+   stays.
+
+*Use this choice* saves the versions in this browser (next to the Tune
+settings, without touching them): the live camera and the listening station
+then load the chosen file, and their results say so. The main test keeps
+FP32, so grades stay comparable between devices. *Download results* saves a
+`permacomptest-optimize/1` JSON with the timings, the agreement per input and
+the server numbers.
+
 ## A second life
 
 After the capability map the page suggests up to three roles that suit the
@@ -245,11 +298,15 @@ Any static server works; Node 18 or newer is only needed for the helper scripts.
 npm install                       # runtime packages and the test driver
 npm run vendor                    # refresh vendor/ from node_modules
 bash kernels/build.sh             # rebuild wasm/kernels-*.wasm (clang with the wasm32 target + wasm-ld)
-# after changing any page file: bump SHELL in sw.js and SHELL_VERSION in js/app.js together
+# after changing any page file: bump SHELL in sw.js and SHELL_VERSION in js/version.js together
+# files under models/ are cached for good once downloaded: give a changed model a new file name
 python3 scripts/export_models.py  # re-export the YOLO models (needs ultralytics, onnx, onnxslim)
 python3 -I scripts/export_audio_model.py --name mn04_as --weights mn04_as_mAP_432.pt \
   --labels class_labels_indices.csv --out models/efficientat-mn04.onnx
 python3 scripts/make_test_gguf.py test/fixtures/tiny-random-llama.gguf
+# int8 versions for /optimize: coco128 (Ultralytics assets) and ESC-50 clips, read only, never shipped
+python3 -I scripts/quantize_models.py --coco path/to/coco128 --esc50 path/to/ESC-50/audio \
+  --esc50-calib scripts/esc50-calib.txt --esc50-eval scripts/esc50-eval.txt
 ```
 
 ### Tests
@@ -261,7 +318,10 @@ recipe and its profile file, the station's dark screen and battery saver, a
 reload and run on the static-host setup with the server stopped, as in the
 field, a Lite run followed by *Continue the grading*, and a two-question chat
 with the test model (whose vocabulary has ASCII byte tokens, so any typed text
-can be tokenized). The live tests run against
+can be tokenized). On `/optimize` it measures both versions of both models,
+applies int8, and checks that the live camera and the station then load the
+int8 files, and that the page also opens through the service worker when typed
+without the trailing slash. The live tests run against
 Chrome's fake camera and microphone, synthetic `devicemotion` events and an
 emulated location, through their consent panels; the test also checks that no
 coordinates reach the report. It checks the share link round trip and the
@@ -276,7 +336,8 @@ CHROME=/path/to/chrome node test/smoke.mjs
 
 `Download JSON` saves a `permacomptest/1` document with the device profile,
 every measurement and the per-run timings, the device grade and the Tune
-results, for collecting results across devices.
+results, for collecting results across devices. `/optimize` has its own
+`permacomptest-optimize/1` file.
 
 ## Ideas and roadmap
 
@@ -290,6 +351,7 @@ results, for collecting results across devices.
   roles (one listens, one counts, one logs), with results passed between phones
   by QR code, no internet needed
 - A measured llama.cpp thread sweep in Tune when a language model is already saved
+- More versions on `/optimize`: int8 pose and segmentation models, and WebGPU runs where available
 - Firmware for the microcontroller protocol on ESP32-S3, RP2350 and nRF52840, with the same kernels as the browser build, plus a current-sensor probe for energy per inference
 - Compass (magnetometer), ambient light and barometer rows where browsers expose them
 - A trained activity model from a public dataset (UCI HAR) next to the synthetic one
