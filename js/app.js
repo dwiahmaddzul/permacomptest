@@ -406,7 +406,7 @@ function planSteps(sel, R) {
       run: async (progress) => {
         R.tune = await runTune({
           features: d.wasm, coi: d.coi, defaultK: T.ort, quick, signal: state.abort.signal,
-          onStep: (what, v) => lcdStep(t(`step.tune.${what}`, v || {})),
+          onStep: (what, v) => lcdStep(t(`step.tune.${what}${v?.k === 1 && ['ort', 'sizes', 'confirm'].includes(what) ? '1' : ''}`, v || {})),
           onProgress: progress,
         });
         const rec = recipe(R, T.ort);

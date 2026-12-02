@@ -3,6 +3,7 @@
 //   PORT=8080 node scripts/serve.mjs   and   PORT=8081 node scripts/serve.mjs --no-coi
 import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
+import { execSync, spawn } from 'node:child_process';
 
 const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
 const full = process.argv.includes('--full');
@@ -65,13 +66,17 @@ await page.evaluate((full) => {
   document.getElementById('t-llm').dispatchEvent(new Event('change'));
 }, full);
 log('custom selection:', await picked(), '| custom hint shown:', await page.$eval('#modeCustom', (e) => !e.hidden));
+// Progress lines in the log, so a stall shows where it happened.
+page.on('console', (m) => { if (m.text().startsWith('[tick]')) log(m.text()); });
+await page.evaluate(() => { window.__tick = setInterval(() => console.log('[tick]', document.getElementById('lcdStatus').textContent), 10000); });
 const t0 = Date.now();
 await page.click('#startBtn');
-await page.waitForFunction(() => window.permacomptest.state.running === true, { timeout: 10000 });
+await page.waitForFunction(() => window.permacomptest.state.running === true, { timeout: 10000, polling: 200 });
 await new Promise((r) => setTimeout(r, 2500));
 await page.screenshot({ path: `${out}/02-running-phone.png` });
 await page.waitForFunction(() => window.permacomptest.state.running === false, { timeout: 600000, polling: 1000 });
 log(`run took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+await page.evaluate(() => clearInterval(window.__tick));
 const R = await page.evaluate(() => {
   const R = window.permacomptest.state.R;
   return JSON.parse(JSON.stringify({ errors: R.errors, cpu: R.cpu, wasmMemMB: R.wasmMemMB, sustain: R.sustain, vision: R.vision, audio: R.audio, soundscape: R.soundscape, sensorAi: R.sensorAi, llm: R.llm, hidden: R.hidden, tune: R.tune }));
@@ -257,18 +262,21 @@ await new Promise((r) => setTimeout(r, 4000));
 await p3.waitForFunction(() => document.documentElement.classList.contains('ready'), { timeout: 30000 });
 log('no-header host: crossOriginIsolated =', await p3.evaluate(() => self.crossOriginIsolated), 'controller =', await p3.evaluate(() => !!navigator.serviceWorker.controller));
 // Offline: run Lite once online (saves the kernels), then reload with the network off.
-await p3.click('.mode[data-mode="lite"]');
+await p3.evaluate(() => document.querySelector('.mode[data-mode="lite"]').click());
+log('offline check preset:', await p3.evaluate(() => [...document.querySelectorAll('.mode')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.mode).join(',')));
 await p3.evaluate(() => window.permacomptest.runAll());
 await new Promise((r) => setTimeout(r, 1500));
 log('offline state online:', await p3.$eval('#offlineState', (e) => e.textContent));
-await p3.setOfflineMode(true);
+// A real outage: stop the static server (emulated offline mode can bypass the service worker).
+const serverDown = (() => { try { execSync("kill $(pgrep -f '[s]cripts/serve.mjs --no-coi')"); return true; } catch { return false; } })();
+await new Promise((r) => setTimeout(r, 500));
 await p3.reload({ waitUntil: 'load' });
 await p3.waitForFunction(() => document.documentElement.classList.contains('ready'), { timeout: 30000 });
 await p3.evaluate(() => window.permacomptest.runAll());
-log('offline run: isolated', await p3.evaluate(() => self.crossOriginIsolated), '| errors', await p3.evaluate(() => JSON.stringify(window.permacomptest.state.R.errors)), '| grade', await p3.$eval('.grade-level', (e) => e.textContent).catch(() => '(none)'));
+log('offline run (server stopped): isolated', await p3.evaluate(() => self.crossOriginIsolated), '| errors', await p3.evaluate(() => JSON.stringify(window.permacomptest.state.R.errors)), '| grade', await p3.$eval('.grade-level', (e) => e.textContent).catch(() => '(none)'));
 await new Promise((r) => setTimeout(r, 1500));
 log('offline state offline:', await p3.$eval('#offlineState', (e) => e.textContent), '| station:', await p3.$eval('.live-card[data-live="station"] .st-ready', (e) => e.textContent));
-await p3.setOfflineMode(false);
+if (serverDown) spawn(process.execPath, ['scripts/serve.mjs', '--no-coi'], { env: { ...process.env, PORT: '8081' }, detached: true, stdio: 'ignore' }).unref();
 
 // Dark mode screenshot
 const p4 = await browser.newPage();

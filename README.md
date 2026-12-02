@@ -252,7 +252,8 @@ python3 scripts/make_test_gguf.py test/fixtures/tiny-random-llama.gguf
 offline test (the VLM needs Hugging Face, so it is left out), including Tune and
 the LLM path with a tiny random-weight GGUF fixture. It checks the grade, the
 recipe and its profile file, the station's dark screen and battery saver, and
-an offline reload and run on the static-host setup. The live tests run against
+a reload and run on the static-host setup with the server stopped, as in the
+field. The live tests run against
 Chrome's fake camera and microphone, synthetic `devicemotion` events and an
 emulated location, through their consent panels; the test also checks that no
 coordinates reach the report. It checks the share link round trip and the
