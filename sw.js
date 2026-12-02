@@ -6,13 +6,13 @@
       offers a reload.
    3. Keeps big immutable files (models, runtimes, kernels) after the first download (cache first).
    Cross-origin requests (Hugging Face model downloads) are not touched. */
-const SHELL = 'pct-shell-v7'; // must match SHELL_VERSION in js/app.js
+const SHELL = 'pct-shell-v8'; // must match SHELL_VERSION in js/app.js
 const FILES = 'pct-files-v1'; // the page uses the same name in js/util.js
 const SHELL_URLS = [
   './', 'index.html', 'coi.js', 'css/style.css', 'favicon.svg', 'manifest.webmanifest',
   'js/app.js', 'js/util.js', 'js/i18n.js', 'js/probe.js', 'js/cpu.js', 'js/cpu-worker.js',
   'js/vision.js', 'js/audio.js', 'js/soundscape.js', 'js/station.js', 'js/serial.js', 'js/sensors.js', 'js/camera.js', 'js/llm.js', 'js/verdict.js', 'js/report.js', 'js/chart.js',
-  'js/tune.js', 'js/ort-tune-worker.js',
+  'js/tune.js', 'js/ort-tune-worker.js', 'js/chat.js',
   'vendor/wasm-feature-detect/index.js',
 ];
 const FILE_PATH = /\/(vendor|models|wasm|assets)\//;

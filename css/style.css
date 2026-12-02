@@ -661,3 +661,35 @@ tbody th { font-weight: 400; }
 .dark-note { position: absolute; max-width: 14rem; margin: 0; color: #3b3b3b; font-size: 0.8rem; line-height: 1.4; }
 
 .tune-table thead th { text-align: left; padding-left: 0; }
+
+/* ---------------------------------------------------------------- grade: untested levels */
+.grade-todo { margin: 0.2rem 0 0.6rem; padding: 0.6rem 0 0.2rem; border-top: 1px solid var(--rule); }
+.grade-open { margin-bottom: 0.5rem; }
+.grade-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.8rem; margin-bottom: 0.3rem; }
+.grade-actions .hint { margin: 0; flex: 1 1 14rem; }
+
+/* ---------------------------------------------------------------- live chat */
+.chat { margin: 0.6rem 0 0.2rem; }
+.chat-log { list-style: none; padding: 0; margin: 0 0 0.6rem; display: grid; gap: 0; }
+.chat-turn { padding: 0.55rem 0; border-bottom: 1px solid var(--rule); }
+.chat-turn:first-child { border-top: 1px solid var(--rule); }
+.chat-q, .chat-a { margin: 0 0 0.25rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.chat-q strong, .chat-a strong { font-weight: 600; }
+.chat-a { padding-left: 0.7rem; border-left: 3px solid var(--series); }
+.chat-meta { margin: 0.15rem 0 0; font-variant-numeric: tabular-nums; }
+.chat-ideas { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0 0 0.6rem; }
+.chat-idea { text-align: left; max-width: 100%; }
+.chat-form { display: grid; gap: 0.5rem; }
+.chat-input {
+  font: inherit;
+  font-size: var(--step-0);
+  color: var(--ink);
+  background: var(--raised);
+  border: 1.5px solid var(--axis);
+  border-radius: 6px;
+  padding: 0.5rem 0.6rem;
+  width: 100%;
+  resize: vertical;
+  min-height: 3.2rem;
+}
+.chat-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }

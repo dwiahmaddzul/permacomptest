@@ -190,6 +190,15 @@ export function capabilityMap(R, t, lang) {
     none('rag', 'language', t('cap.rag'));
   }
 
+  // Live chat with a language model (a live test): writing speed felt in a real conversation.
+  const chat = live.chat;
+  if (chat?.ok && Number.isFinite(chat.tg)) {
+    const tg = chat.tg;
+    const [st, k] = tg >= 8 ? ['good', 'great'] : tg >= 4 ? ['good', 'ok'] : tg >= 1.5 ? ['warn', 'slow'] : ['bad', 'bad'];
+    add('chat', 'language', t('cap.chat'), st, t(`cap.chat.${k}`, { tg: fmt3(tg, lang), name: chat.name }), 'measured', tg, 'tok/s');
+  } else if (chat && !chat.ok) add('chat', 'language', t('cap.chat'), 'bad', t('cap.chat.error'), 'measured');
+  else noneLive('chat', 'language', t('cap.chat'));
+
   const vlm = (R.vlm || []).filter((v) => v && Number.isFinite(v.totalMs));
   if (vlm.length) {
     for (const V of vlm) {
@@ -263,7 +272,8 @@ export function deviceGrade(R, t, lang) {
     rung(5, 'camLive', ok ? 'pass' : 'fail', why);
   }
 
-  const llm = (R.llm || []).filter((l) => l && Number.isFinite(l.tg)).sort((a, b) => b.tg - a.tg)[0];
+  const chatRun = live.chat?.ok && Number.isFinite(live.chat.tg) ? { tg: live.chat.tg, name: live.chat.name } : null;
+  const llm = [...(R.llm || []).filter((l) => l && Number.isFinite(l.tg)), chatRun].filter(Boolean).sort((a, b) => b.tg - a.tg)[0];
   if (!llm) rung(6, 'language', 'open', null);
   else rung(6, 'language', llm.tg >= 4 ? 'pass' : 'fail', t('grade.r.language.why', { tg: fmt3(llm.tg, lang), name: llm.name }));
 
@@ -277,7 +287,10 @@ export function deviceGrade(R, t, lang) {
   const sure = !stop || stop.status === 'fail';
   // Strengths above the cap, so a single weak spot does not hide them.
   const also = rungs.filter((r) => r.n > level + 1 && r.status === 'pass');
-  return { level, max: GRADE_MAX, sure, stop, rungs, also };
+  // A short run cannot judge the higher rungs: count only what was tested.
+  const open = rungs.filter((r) => r.status === 'open');
+  const tested = rungs.length - open.length;
+  return { level, max: GRADE_MAX, sure, stop, rungs, also, open, tested, complete: !open.length };
 }
 
 // Tested (or estimated) rows only: used for the LCD and the copied summary.
@@ -335,7 +348,8 @@ export function secondLife(R, t, lang) {
   const har = R.sensorAi?.har;
   if (har && good('sensorai') && st('motion') !== 'bad') roles.push({ key: 'tracker', why: t('role.tracker.why', { pct: fmt(har.duty * 100, lang, 4) }) });
 
-  const llm = (R.llm || []).filter((l) => Number.isFinite(l.tg)).sort((a, b) => b.tg - a.tg)[0];
+  const chatLive = R.live?.chat?.ok && Number.isFinite(R.live.chat.tg) ? R.live.chat : null;
+  const llm = [...(R.llm || []).filter((l) => Number.isFinite(l.tg)), chatLive].filter(Boolean).sort((a, b) => b.tg - a.tg)[0];
   if (llm && llm.tg >= 4) roles.push({ key: 'notes', why: t('role.notes.why', { name: llm.name, tg: fmt3(llm.tg, lang) }) });
 
   if (R.sustain && R.sustain.ratio >= 0.85 && (R.device?.cores || 0) >= 4) roles.push({ key: 'server', why: t('role.server.why', { pct: Math.round(R.sustain.ratio * 100) }) });

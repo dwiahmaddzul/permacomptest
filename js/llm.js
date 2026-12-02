@@ -84,6 +84,17 @@ function vendorUrl(path) {
   return new URL(`../vendor/${path}`, import.meta.url).href;
 }
 
+// A wllama instance with the page's settings (CPU, quiet logs, offline cache).
+export async function createWllama() {
+  const { Wllama } = await getModule();
+  const w = new Wllama(
+    { default: vendorUrl('wllama/wllama.wasm') },
+    { suppressNativeLog: true, logger: quietLogger, allowOffline: true, parallelDownloads: 3 },
+  );
+  w.setCompat({ wasm: vendorUrl('wllama-compat/wllama.wasm') });
+  return w;
+}
+
 export function defaultThreads() {
   const hc = navigator.hardwareConcurrency || 1;
   if (hc <= 4) return hc;

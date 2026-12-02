@@ -5,6 +5,7 @@ import { probeDevice, deviceName, gpuName } from './probe.js';
 import { runCpu, runSustained, probeWasmMemory, stopAllCpu, threadCount } from './cpu.js';
 import { VISION_MODELS, ORT_WASM_WIRE, runVisionModel, loadImage, drawDetections, masksFor, ortInfo } from './vision.js';
 import { runTune, stopTune, recipe, profileFile } from './tune.js';
+import { ChatSession, chatEstimates, recommendChatModel } from './chat.js';
 import { AUDIO_MODELS, runAudioModel, recordMic, classifySamples } from './audio.js';
 import { LLM_MODELS, VLM_MODELS, WLLAMA_WASM_WIRE, WLLAMA_COMPAT_WIRE, runLlm, runVlm, stopLlm, cachedModels, cachedVlm, clearCachedModels, defaultThreads, customModel } from './llm.js';
 import { runSensorAi, runMotionLive, runGpsLive, requestMotionPermission } from './sensors.js';
@@ -16,10 +17,10 @@ import { capabilityMap, verdicts, estimates, secondLife, deviceGrade, bestDetFps
 import { buildReport, downloadJson, summaryText, encodeShare, decodeShare, copyText, fmtDate } from './report.js';
 import { lineChart, barChart } from './chart.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 // Must match SHELL in sw.js: bump both whenever a page file changes, or the
 // service worker keeps serving the old files.
-const SHELL_VERSION = 'pct-shell-v7';
+const SHELL_VERSION = 'pct-shell-v8';
 const TEST_IMAGE = 'assets/bus.jpg';
 
 const state = {
@@ -111,7 +112,7 @@ const ICON = { good: '✓', warn: '!', bad: '✕', none: '○' };
 
 function lcdVerdict(R) {
   const L = lang();
-  const short = { cls: t('lcd.cls'), det: 'YOLO26n', camera: t('lcd.cam'), pose: 'Pose', seg: t('lcd.seg'), audio: t('lcd.sound'), sus: t('lcd.sus') };
+  const short = { cls: t('lcd.cls'), det: 'YOLO26n', camera: t('lcd.cam'), chat: t('lcd.chat'), pose: 'Pose', seg: t('lcd.seg'), audio: t('lcd.sound'), sus: t('lcd.sus') };
   const val = (r) => {
     if (r.unit === 'fps') return `${fmt3(r.value, L)} FPS`;
     if (r.unit === 'ms') return fmtMs(r.value, L);
@@ -141,7 +142,8 @@ function lcdVerdict(R) {
 function lcdDone(R) {
   const g = hasResults(R) ? deviceGrade(R, t, lang()) : null;
   if (!g?.level) { lcdStatus(t('lcd.done')); return; }
-  lcdStatus(t(g.sure ? 'lcd.doneGrade' : 'lcd.doneGradeMin', { n: g.level, name: t(`grade.r.${g.rungs[g.level - 1].key}`) }));
+  const name = t(`grade.r.${g.rungs[g.level - 1].key}`);
+  lcdStatus(g.complete ? t('lcd.doneGrade', { n: g.level, max: g.max, name }) : t('lcd.doneGradeTested', { n: g.level, tested: g.tested, name }));
 }
 
 // ------------------------------------------------------------------ notices
@@ -579,13 +581,17 @@ function planSteps(sel, R) {
   return steps;
 }
 
-async function runAll() {
+// opts.sel: tests to run instead of the picker; opts.extend: add to the current
+// results instead of starting over (used to finish a grade).
+async function runAll(opts = {}) {
   if (state.running || state.liveRunning || !state.device) return;
-  const sel = selection();
+  const sel = opts.sel || selection();
+  const extend = !!(opts.extend && state.R && !state.shared);
   // Live test results (camera, motion, location) belong to this device and stay.
   const keepLive = state.R?.live && !state.shared ? state.R.live : {};
   const keepMcu = state.R?.mcu && !state.shared ? state.R.mcu : null;
-  const R = { device: state.device, quick: sel.quick, vision: {}, audio: {}, llm: [], vlm: [], live: keepLive, mcu: keepMcu, errors: [], hidden: document.hidden };
+  const R = extend ? state.R : { device: state.device, quick: sel.quick, vision: {}, audio: {}, llm: [], vlm: [], live: keepLive, mcu: keepMcu, errors: [], hidden: document.hidden };
+  if (extend) { R.errors ||= []; R.hidden = R.hidden || document.hidden; }
   state.mic = {};
   state.R = R;
   state.shared = null;
@@ -649,11 +655,13 @@ async function runAll() {
     ui.share.hidden = false;
     updateStorage();
     refreshReadiness();
+    chatModelOptions();
     if (!state.stop) $('#results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   }
 }
 
 function stopAll() {
+  state.chatEnd?.();
   state.liveAbort?.abort();
   state.station?.stop();
   state.stop = true;
@@ -711,6 +719,28 @@ function renderCapability(R) {
       todoLive.length ? line(t('cap.todo.live'), todoLive, t('cap.live.untested')) : null) : null);
 }
 
+// "3 sampai 7", "6 dan 7", "2, 4 dan 6"
+function levelList(ns) {
+  const consecutive = ns.every((n, i) => i === 0 || n === ns[i - 1] + 1);
+  if (ns.length >= 3 && consecutive) return t('grade.range', { a: ns[0], b: ns[ns.length - 1] });
+  return ns.length > 1 ? `${ns.slice(0, -1).join(', ')}${t('grade.and')}${ns[ns.length - 1]}` : String(ns[0]);
+}
+
+// Only the tests for the levels that were not tested (up to level `upto`);
+// null when none of them can run here.
+function continueSelection(g, upto = 7) {
+  const need = new Set(g.open.filter((r) => r.n <= upto).map((r) => r.key));
+  const sel = { ...selection(), det11: false, audioBig: false, gpu: false, sustain: false };
+  for (const k of ['cpu', 'cls', 'det', 'pose', 'seg', 'audio', 'soundscape', 'sensor', 'llm', 'vlm', 'tune']) sel[k] = false;
+  if (need.has('listenLite')) { sel.soundscape = true; sel.sensor = true; }
+  if (need.has('listen')) sel.audio = true;
+  if (need.has('camPeriodic') || need.has('camLive')) sel.det = true;
+  if (need.has('language')) sel.llm = true;
+  if (need.has('multi')) sel.vlm = true;
+  for (const k of ['audio', 'det', 'llm', 'vlm']) if (ui.t[k].disabled) sel[k] = false;
+  return ['soundscape', 'sensor', 'audio', 'det', 'llm', 'vlm'].some((k) => sel[k]) ? sel : null;
+}
+
 // The headline: how far up a ladder of real jobs this device gets.
 function renderGrade(R) {
   if (!hasResults(R)) return null;
@@ -719,10 +749,34 @@ function renderGrade(R) {
   if (!g.level) return null;
   const name = (n) => t(`grade.r.${g.rungs[n - 1].key}`);
   const cur = g.rungs[g.level - 1];
-  let next;
+  const shared = R === state.shared;
+  let next = null;
   if (!g.stop) next = t('grade.top');
   else if (g.stop.status === 'fail') next = t('grade.next.fail', { n: g.stop.n, name: name(g.stop.n), why: g.stop.why || '' });
-  else next = t('grade.next.open', { n: g.stop.n, name: name(g.stop.n), how: R === state.shared ? '' : t(`grade.how.${g.stop.key}`) });
+  // A short run cannot judge the higher levels: say which, and offer to test just those.
+  let todo = null;
+  if (!g.complete) {
+    const parts = [el('p', { class: 'grade-open', text: t('grade.openList', { list: levelList(g.open.map((r) => r.n)) }) })];
+    // Levels 6 and 7 need large language-model downloads: offer the light part on its own.
+    const light = g.open.some((r) => r.n <= 5);
+    const heavy = g.open.some((r) => r.n >= 6);
+    const steps = light && heavy ? [5, 7] : [7];
+    for (const upto of shared || state.running ? [] : steps) {
+      const cs = continueSelection(g, upto);
+      if (!cs) continue;
+      const dl = downloadBytes(cs);
+      const time = fmtDur(estimateSeconds(cs));
+      const btn = el('button', { type: 'button', class: `btn-agree grade-continue${upto < 7 ? ' grade-continue-light' : ''}`, text: steps.length > 1 ? t('grade.continueTo', { n: upto }) : t('grade.continue') });
+      btn.addEventListener('click', () => {
+        const sel = continueSelection(deviceGrade(state.R, t, lang()), upto);
+        if (sel) runAll({ extend: true, sel });
+      });
+      parts.push(el('div', { class: 'grade-actions' }, btn,
+        el('span', { class: 'hint', text: dl.bytes ? t('grade.continueMeta', { size: `${fmtBytes(dl.bytes, L)}${dl.unknown ? ' + ?' : ''}`, time })
+          : dl.unknown ? t('grade.continueMetaUnknown', { time }) : t('grade.continueMetaSaved', { time }) })));
+    }
+    todo = el('div', { class: 'grade-todo' }, parts);
+  }
   const det = bestDetFps(R);
   const stats = [];
   if (R.cpu?.mt?.gemm) stats.push(stat(t('grade.compute'), `${fmt3(R.cpu.mt.gemm.total, L)} ${t('unit.gflops')}`));
@@ -730,16 +784,17 @@ function renderGrade(R) {
   return el('section', { class: 'grade', 'aria-labelledby': 'g-h' },
     el('h3', { id: 'g-h', text: t('grade.title') }),
     el('div', { class: 'grade-head' },
-      el('p', { class: 'grade-num', 'aria-hidden': 'true' }, el('span', { text: `${g.sure ? '' : '≥'}${g.level}` }), el('small', { text: `/${g.max}` })),
+      el('p', { class: 'grade-num', 'aria-hidden': 'true' }, el('span', { text: String(g.level) }), el('small', { text: `/${g.complete ? g.max : g.tested}` })),
       el('div', { class: 'grade-id' },
         el('p', { class: 'grade-name', text: name(g.level) }),
-        el('p', { class: 'grade-level', text: t(g.sure ? 'grade.level' : 'grade.levelMin', { n: g.level, max: g.max }) }))),
+        el('p', { class: 'grade-level', text: g.complete ? t('grade.level', { n: g.level, max: g.max }) : t('grade.levelTested', { n: g.level, tested: g.tested }) }))),
     el('div', { class: 'stairs', role: 'img', 'aria-label': t('grade.aria', { n: g.level, max: g.max }) },
       g.rungs.map((r) => el('span', { class: `stair st-${r.status}${r.n === g.level ? ' st-here' : ''}`, style: { '--h': String(r.n / g.max) } },
         el('span', { class: 'stair-n', text: String(r.n) })))),
     el('p', { class: 'grade-d', text: `${t(`grade.r.${cur.key}.d`)} ${cur.why || ''}`.trim() }),
     det?.tuned ? el('p', { class: 'hint', text: t('grade.tuned', { k: det.threads }) }) : null,
-    el('p', { class: 'grade-next', text: next.trim() }),
+    next ? el('p', { class: 'grade-next', text: next.trim() }) : null,
+    todo,
     g.also.length ? el('p', { class: 'grade-also', text: t('grade.also', { list: g.also.map((r) => name(r.n).toLowerCase()).join(', ') }) }) : null,
     stats.length ? el('dl', { class: 'stats grade-stats' }, stats) : null,
     el('details', { class: 'grade-ladder' },
@@ -1036,6 +1091,9 @@ function liveText(key, r) {
     });
   }
   if (key === 'station') return stationText(r);
+  if (key === 'chat') {
+    return t('live.chat.res', { name: r.name, tg: Number.isFinite(r.tg) ? fmt3(r.tg, L) : '?', ttft: r.ttftMs != null ? fmtMs(r.ttftMs, L) : '?', n: r.turns, threads: r.threads || '?' });
+  }
   if (key === 'gps') {
     return t('live.gps.res', {
       s: fmt(r.ttffMs / 1000, L, 1), m: fmt(r.accMedian, L, 0), best: fmt(r.accBest, L, 0), n: r.fixes,
@@ -1045,7 +1103,7 @@ function liveText(key, r) {
   return '';
 }
 
-const LIVE_TITLES = { station: 'live.station', camera: 'live.cam', motion: 'live.motion', gps: 'live.gps' };
+const LIVE_TITLES = { station: 'live.station', camera: 'live.cam', chat: 'live.chat', motion: 'live.motion', gps: 'live.gps' };
 
 function renderLive(R) {
   const keys = Object.keys(R.live || {}).filter((k) => LIVE_TITLES[k]);
@@ -1075,6 +1133,7 @@ const CONSENT = {
   camera: ['live.cam.c1', 'live.cam.c2', 'live.cam.c3', 'live.cam.c4'],
   motion: ['live.motion.c1', 'live.motion.c2', 'live.motion.c3'],
   gps: ['live.gps.c1', 'live.gps.c2', 'live.gps.c3'],
+  chat: ['live.chat.c1', 'live.chat.c2', 'live.chat.c3'],
 };
 
 function liveEls(card) {
@@ -1185,7 +1244,7 @@ function setupLive() {
       if (state.running || state.liveRunning) { e.status.textContent = t('live.busy'); return; }
       e.start.hidden = true;
       e.status.textContent = '';
-      const go = key === 'station' ? () => runStation(card) : key === 'mcu' ? () => runMcu(card) : () => runLive(key, card);
+      const go = key === 'station' ? () => runStation(card) : key === 'mcu' ? () => runMcu(card) : key === 'chat' ? () => runChat(card) : () => runLive(key, card);
       e.slot.replaceChildren(consentBox(CONSENT[key], go, () => { e.start.hidden = false; e.start.focus(); }));
     });
   }
@@ -1430,6 +1489,160 @@ async function runStation(card) {
   }
 }
 
+// ------------------------------------------------------------------ live chat
+function chatCard() { return document.querySelector('.live-card[data-live="chat"]'); }
+
+// Models in the chat picker, with the suggested one chosen unless the visitor picked.
+function chatModelOptions() {
+  const sel = $('#chat-model');
+  if (!sel || state.liveRunning === 'chat') return;
+  const R = state.R || { device: state.device };
+  const est = chatEstimates(R);
+  const rec = recommendChatModel(R);
+  const L = lang();
+  const opts = est.map((e) => {
+    const bits = [fmtBytes(e.model.bytes, L)];
+    if (state.cached.llm?.[e.model.id]) bits.push(t('live.chat.saved'));
+    if (!e.ram) bits.push(t('live.chat.tooBig'));
+    return new Option(`${e.model.name} (${bits.join(', ')})${e.model.id === rec.model.id ? ` ${t('live.chat.recommended')}` : ''}`, e.model.id);
+  });
+  const custom = selectedLlmModel();
+  if (custom.id === 'custom') opts.push(new Option(t('live.chat.custom', { name: custom.name }), 'custom'));
+  const keep = sel.dataset.touched === '1' ? sel.value : null;
+  sel.replaceChildren(...opts);
+  sel.value = keep && [...sel.options].some((o) => o.value === keep) ? keep : rec.model.id;
+  chatWhy();
+}
+
+function chatWhy() {
+  const sel = $('#chat-model');
+  const R = state.R || { device: state.device };
+  const e = chatEstimates(R).find((x) => x.model.id === sel.value);
+  const L = lang();
+  let text;
+  if (sel.value === 'custom') text = t('live.chat.why.custom');
+  else if (e?.tg != null) text = t(`live.chat.why.${e.basis}`, { tg: fmt3(e.tg, L), ref: e.ref || '' });
+  else text = t('live.chat.why.none');
+  if (e && !e.ram) text += ` ${t('live.chat.ramWarn')}`;
+  chatCard().querySelector('.chat-why').textContent = text;
+}
+
+async function runChat(card) {
+  const e = liveEls(card);
+  if (state.running || state.liveRunning) { e.status.textContent = t('live.busy'); e.start.hidden = false; return; }
+  const pick = $('#chat-model').value;
+  const model = pick === 'custom' ? selectedLlmModel() : (LLM_MODELS.find((m) => m.id === pick) || LLM_MODELS[0]);
+  const L = lang();
+  const box = card.querySelector('.chat');
+  const log = card.querySelector('.chat-log');
+  const form = card.querySelector('.chat-form');
+  const input = card.querySelector('.chat-input');
+  const send = card.querySelector('.chat-send');
+  const halt = card.querySelector('.chat-halt');
+  const ideas = card.querySelector('.chat-ideas');
+  const session = new ChatSession({ model, threads: state.device?.coi ? llmThreads() : 1, lang: L });
+  let ac = null;
+  let done = false;
+  state.liveRunning = 'chat';
+  setLiveButtons();
+  e.start.hidden = true;
+  e.result.textContent = '';
+  log.replaceChildren();
+  form.hidden = false;
+  $('#chat-model').disabled = true;
+
+  const finish = async (err) => {
+    if (done) return;
+    done = true;
+    ac?.abort();
+    state.chatEnd = null;
+    const sum = err ? { ok: false, error: 'other', message: errText(err), id: model.id, name: model.name } : session.summary();
+    await session.close();
+    form.hidden = true;
+    ideas.replaceChildren();
+    e.status.textContent = '';
+    e.stop.hidden = true;
+    e.start.hidden = false;
+    e.start.textContent = t('live.again');
+    $('#chat-model').disabled = false;
+    state.liveRunning = null;
+    setLiveButtons();
+    if (!err && !session.turns.length) {
+      box.hidden = true;
+      e.result.textContent = t('live.chat.noTurns');
+      return;
+    }
+    const R = ensureOwnResults();
+    R.live.chat = sum;
+    e.result.textContent = liveText('chat', sum);
+    e.result.classList.toggle('bad', !sum.ok);
+    chatModelOptions();
+    lcdVerdict(R);
+    lcdDone(R);
+    renderResults();
+    ui.share.hidden = false;
+  };
+  state.chatEnd = () => finish(null);
+  e.stop.hidden = false;
+  e.stop.onclick = () => finish(null);
+
+  try {
+    await session.load({
+      onProgress: (got, total) => {
+        e.status.textContent = total && got < total ? t('live.chat.download', { name: model.name, pct: Math.round((got / total) * 100) }) : t('live.chat.loading', { name: model.name });
+      },
+    });
+  } catch (err) {
+    console.warn('[pct] chat', err);
+    await finish(err);
+    return;
+  }
+  if (model.id !== 'custom') state.cached.llm[model.id] = true;
+  state.cached.wllama = true;
+  e.status.textContent = t('live.chat.ready', { name: model.name, threads: session.threadsUsed, s: fmt(session.loadMs / 1000, L, 1) });
+  box.hidden = false;
+  ideas.replaceChildren(...[1, 2, 3].map((i) => el('button', {
+    type: 'button', class: 'btn-quiet chat-idea', text: t(`live.chat.idea${i}`),
+    onclick: () => { input.value = t(`live.chat.idea${i}`); form.requestSubmit(); },
+  })));
+  input.onkeydown = (ev) => {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.isComposing) { ev.preventDefault(); form.requestSubmit(); }
+  };
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const q = input.value.trim();
+    if (!q || session.busy || done) return;
+    input.value = '';
+    const answer = el('span', { class: 'chat-text' });
+    const meta = el('p', { class: 'hint chat-meta', text: t('live.chat.thinking') });
+    log.append(el('li', { class: 'chat-turn' },
+      el('p', { class: 'chat-q' }, el('strong', { text: t('live.chat.you') }), ' ', q),
+      el('p', { class: 'chat-a' }, el('strong', { text: model.name }), ' ', answer),
+      meta));
+    session.busy = true;
+    send.disabled = true;
+    halt.hidden = false;
+    ac = new AbortController();
+    halt.onclick = () => ac?.abort();
+    try {
+      const r = await session.ask(q, { signal: ac.signal, onText: (txt) => { answer.textContent = txt; } });
+      if (!r.text) answer.textContent = t('live.chat.empty');
+      meta.textContent = `${t('live.chat.meta', { n: r.tokens, tps: Number.isFinite(r.tps) ? fmt3(r.tps, L) : '?', ttft: r.ttftMs != null ? fmtMs(r.ttftMs, L) : '?' })}${r.stopped ? ` ${t('live.chat.stopped')}` : ''}`;
+    } catch (err) {
+      meta.textContent = t('live.chat.fail', { msg: errText(err) });
+    }
+    session.busy = false;
+    send.disabled = false;
+    halt.hidden = true;
+    ac = null;
+    if (done) return;
+    const sum = session.summary();
+    e.status.textContent = t('live.chat.status', { n: sum.turns, tg: Number.isFinite(sum.tg) ? fmt3(sum.tg, L) : '?' });
+    input.focus();
+  };
+  input.focus();
+}
+
 // ------------------------------------------------------------------ microcontroller board
 async function runMcu(card) {
   const e = liveEls(card);
@@ -1664,7 +1877,7 @@ function report() {
   if (state.shared) return state.shared.report;
   const rep = buildReport(state.R, labelValue(), VERSION);
   const g = deviceGrade(state.R, t, 'en');
-  if (g.level) rep.grade = { level: g.level, max: g.max, atLeast: !g.sure, rung: g.rungs[g.level - 1].key };
+  if (g.level) rep.grade = { level: g.level, max: g.max, tested: g.tested, complete: g.complete, rung: g.rungs[g.level - 1].key };
   return rep;
 }
 
@@ -1749,6 +1962,7 @@ function applyLang() {
   buildModelSelect();
   updateMeta();
   refreshNotices();
+  chatModelOptions();
   if (state.running) return;
   const R = current();
   if (hasResults(R)) {
@@ -1781,7 +1995,7 @@ async function boot() {
   lcdStatus(t('lcd.probing'));
 
   ui.langBtn.addEventListener('click', () => { setLang(lang() === 'id' ? 'en' : 'id'); applyLang(); });
-  ui.startBtn.addEventListener('click', runAll);
+  ui.startBtn.addEventListener('click', () => runAll());
   ui.stopBtn.addEventListener('click', stopAll);
   for (const c of [...Object.values(ui.t), ...Object.values(ui.o)]) c.addEventListener('change', updateMeta);
   ui.o.llmUrl.addEventListener('input', updateMeta);
@@ -1803,6 +2017,9 @@ async function boot() {
     $('#st-interval').value = String(state.profile.station.interval || 60);
   }
   $('#st-mode').addEventListener('change', refreshReadiness);
+  $('#chat-model').addEventListener('change', () => { $('#chat-model').dataset.touched = '1'; chatWhy(); });
+  // Which chat models are saved: checked when the card is opened, not on every visit.
+  chatCard().addEventListener('toggle', () => { if (chatCard().open) refreshLlmCache().then(chatModelOptions).catch(() => undefined); });
   // A new version installs in the background; say so instead of swapping files mid-run.
   const hadWorker = !!navigator.serviceWorker?.controller;
   navigator.serviceWorker?.addEventListener('controllerchange', async () => {
@@ -1835,6 +2052,7 @@ async function boot() {
   if (ui.t.llm.checked || ui.t.vlm.checked) refreshLlmCache();
   refreshCacheFlags();
   updateStorage();
+  chatModelOptions();
   navigator.serviceWorker?.ready.then(() => setTimeout(refreshReadiness, 800)).catch(() => undefined);
   refreshReadiness();
 

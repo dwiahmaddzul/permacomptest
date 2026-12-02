@@ -184,7 +184,7 @@
     </section>
 
     <section class="live" id="live" aria-labelledby="live-h">
-      <h2 id="live-h" data-i18n="live.title">Uji langsung (perlu izin)</h2>
+      <h2 id="live-h" data-i18n="live.title">Uji langsung</h2>
       <p class="note" data-i18n="live.note"></p>
 
       <details class="live-card" data-live="station">
@@ -237,6 +237,33 @@
         <div class="live-actions">
           <button type="button" class="btn-quiet live-start" data-i18n="live.start">Mulai uji</button>
           <button type="button" class="btn-quiet live-stop" hidden data-i18n="live.stop">Berhenti</button>
+        </div>
+        <p class="live-result" aria-live="polite"></p>
+      </details>
+
+      <details class="live-card" data-live="chat">
+        <summary><h3 id="lc-chat" data-i18n="live.chat">Ngobrol dengan LLM yang sanggup</h3><span class="live-perm"><span data-i18n="live.needs">Perlu izin:</span> <strong data-i18n="live.chat.perm">tidak ada, hanya unduhan model</strong></span></summary>
+        <p class="test-desc" data-i18n="live.chat.d"></p>
+        <div class="live-opts">
+          <label class="field"><span data-i18n="live.chat.model">Model</span><select id="chat-model"></select></label>
+        </div>
+        <p class="hint chat-why" aria-live="polite"></p>
+        <div class="consent-slot"></div>
+        <p class="live-status" aria-live="polite"></p>
+        <div class="live-actions">
+          <button type="button" class="btn-quiet live-start" data-i18n="live.start">Mulai uji</button>
+          <button type="button" class="btn-quiet live-stop" hidden data-i18n="live.chat.end">Selesai</button>
+        </div>
+        <div class="chat" hidden>
+          <ol class="chat-log"></ol>
+          <div class="chat-ideas"></div>
+          <form class="chat-form">
+            <label class="field wide"><span data-i18n="live.chat.ask">Pertanyaan</span><textarea class="chat-input" rows="2" data-i18n-ph="live.chat.ph"></textarea></label>
+            <div class="chat-actions">
+              <button type="submit" class="btn-agree chat-send" data-i18n="live.chat.send">Kirim</button>
+              <button type="button" class="btn-quiet chat-halt" hidden data-i18n="live.chat.halt">Hentikan jawaban</button>
+            </div>
+          </form>
         </div>
         <p class="live-result" aria-live="polite"></p>
       </details>

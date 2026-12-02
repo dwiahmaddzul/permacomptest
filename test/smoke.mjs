@@ -289,6 +289,50 @@ await new Promise((r) => setTimeout(r, 1500));
 log('offline state offline:', await p3.$eval('#offlineState', (e) => e.textContent), '| station:', await p3.$eval('.live-card[data-live="station"] .st-ready', (e) => e.textContent));
 if (serverDown) spawn(process.execPath, ['scripts/serve.mjs', '--no-coi'], { env: { ...process.env, PORT: '8081' }, detached: true, stdio: 'ignore' }).unref();
 
+// Grade after a short run, then "continue the grading" for the untested levels only,
+// then a live chat with the test model (the VLM needs Hugging Face, so it is left out).
+const p5 = await open('http://localhost:8080/', phone);
+await p5.click('.mode[data-mode="lite"]');
+await p5.evaluate(() => window.permacomptest.runAll());
+log('grade after lite:', await p5.$eval('.grade', (e) => e.innerText.replace(/\n+/g, ' | ').slice(0, 300)));
+await p5.evaluate(() => {
+  const u = document.getElementById('o-llm-url');
+  u.value = location.origin + '/test/fixtures/tiny-random-llama.gguf';
+  u.dispatchEvent(new Event('input'));
+  document.getElementById('t-vlm').disabled = true;
+  window.permacomptest.render();
+});
+log('continue choices:', await p5.$$eval('.grade-actions', (as) => as.map((a) => a.innerText.replace(/\n+/g, ' ')).join(' || ')));
+await p5.click('.grade-continue:not(.grade-continue-light)');
+await p5.waitForFunction(() => window.permacomptest.state.running === true, { timeout: 5000, polling: 100 });
+await p5.waitForFunction(() => window.permacomptest.state.running === false, { timeout: 300000, polling: 500 });
+log('grade after continue:', await p5.$eval('.grade-level', (e) => e.textContent), '| errors', await p5.evaluate(() => JSON.stringify(window.permacomptest.state.R.errors)),
+  '| kept', await p5.evaluate(() => { const R = window.permacomptest.state.R; return [!!R.cpu, !!R.soundscape, Object.keys(R.vision).join('+'), Object.keys(R.audio).join('+'), R.llm.length].join(','); }));
+const chat = '.live-card[data-live="chat"]';
+await p5.$eval(chat, (d) => { d.open = true; });
+await new Promise((r) => setTimeout(r, 800));
+log('chat suggestion:', await p5.$eval('#chat-model', (e) => e.selectedOptions[0].textContent), '|', await p5.$eval(`${chat} .chat-why`, (e) => e.textContent));
+await p5.select('#chat-model', 'custom');
+await p5.click(`${chat} .live-start`);
+await p5.waitForSelector(`${chat} .consent`, { timeout: 5000 });
+await p5.click(`${chat} .consent .btn-agree`);
+await p5.waitForFunction((c) => !document.querySelector(`${c} .chat`).hidden, { timeout: 60000 }, chat);
+await p5.click('.chat-idea');
+await p5.waitForFunction(() => /token/.test(document.querySelector('.chat-meta')?.textContent || ''), { timeout: 60000 });
+await p5.type('.chat-input', 'Halo, apa kabar?');
+await p5.keyboard.press('Enter');
+await p5.waitForFunction(() => document.querySelectorAll('.chat-meta').length === 2 && /token/.test(document.querySelectorAll('.chat-meta')[1].textContent), { timeout: 60000 });
+log('chat turns:', await p5.$$eval('.chat-meta', (ms) => ms.map((m) => m.textContent).join(' || ')));
+await p5.click(`${chat} .live-stop`);
+await p5.waitForFunction((c) => document.querySelector(`${c} .live-result`).textContent, { timeout: 10000 }, chat);
+log('chat result:', await p5.$eval(`${chat} .live-result`, (e) => e.textContent));
+log('chat kept (numbers only):', await p5.evaluate(async () => {
+  const { buildReport } = await import('/js/report.js');
+  const json = JSON.stringify(buildReport(window.permacomptest.state.R, '', 'test'));
+  return `${Object.keys(window.permacomptest.state.R.live.chat).join(',')} | question in report: ${/Halo|hornbill|enggang/.test(json)}`;
+}));
+await p5.close();
+
 // Dark mode screenshot
 const p4 = await browser.newPage();
 await p4.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);

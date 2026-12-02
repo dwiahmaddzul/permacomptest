@@ -45,7 +45,7 @@ export function summaryText(report, items, t, lang) {
   const name = report.label || deviceName(report.device, '?');
   L.push(`PermaCompTest: ${name}`);
   const g = report.grade;
-  if (g) L.push(`${t('grade.title')}: ${t(g.atLeast ? 'grade.levelMin' : 'grade.level', { n: g.level, max: g.max })} (${t(`grade.r.${g.rung}`)})`);
+  if (g) L.push(`${t('grade.title')}: ${g.complete === false ? t('grade.levelTested', { n: g.level, tested: g.tested }) : t('grade.level', { n: g.level, max: g.max })} (${t(`grade.r.${g.rung}`)})`);
   const d = report.device || {};
   L.push(`${d.browser || '?'}, ${d.cores || '?'} ${lang === 'id' ? 'inti' : 'cores'}, RAM ${d.memoryGB ? '~' + d.memoryGB + ' GB' : '?'}`);
   const c = report.cpu;
@@ -69,6 +69,7 @@ export function summaryText(report, items, t, lang) {
   const h = report.sensorAi?.har;
   if (h) L.push(`${lang === 'id' ? 'AI sensor' : 'Sensor AI'}: ${fmt(h.perWindowUs, lang, 0)} µs/${lang === 'id' ? 'jendela' : 'window'}, ${lang === 'id' ? 'latih' : 'train'} RF ${fmtMs(h.trainMs, lang)}`);
   const lv = report.live || {};
+  if (lv.chat?.ok && Number.isFinite(lv.chat.tg)) L.push(`${lang === 'id' ? 'Ngobrol langsung' : 'Live chat'}: ${lv.chat.name}, ${fmt3(lv.chat.tg, lang)} tok/s`);
   if (lv.camera?.ok && Number.isFinite(lv.camera.fps)) L.push(`${lang === 'id' ? 'Kamera langsung' : 'Live camera'}: ${fmt3(lv.camera.fps, lang)} FPS`);
   if (lv.motion?.ok) L.push(`${lang === 'id' ? 'Sensor gerak' : 'Motion sensors'}: ${fmt(lv.motion.hz, lang, 0)} Hz${lv.motion.gyro ? ' + gyro' : ''}`);
   if (lv.gps?.ok) L.push(`GPS: ${fmt(lv.gps.ttffMs / 1000, lang, 1)} s, ±${fmt(lv.gps.accMedian, lang, 0)} m`);

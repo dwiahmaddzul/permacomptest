@@ -19,12 +19,16 @@ rng = np.random.default_rng(0)
 n_embd, n_ff, n_layer, n_head, ctx = 64, 128, 2, 4, 2048
 
 
-# SentencePiece-style vocabulary made only of printable ASCII pieces, so any
-# random token sequence the model emits is still valid UTF-8.
+# SentencePiece-style vocabulary: printable ASCII pieces, plus byte tokens
+# <0x00> to <0x7F> so any ASCII input (newlines included) can be tokenized by
+# byte fallback. Only ASCII bytes: whatever random token the model writes is
+# still valid UTF-8.
 SPACE = "\u2581"
-tokens = ["<unk>", "<s>", "</s>", SPACE] + [chr(c) for c in range(33, 127)] + [SPACE + chr(c) for c in range(ord("a"), ord("z") + 1)]
-types = [TokenType.UNKNOWN, TokenType.CONTROL, TokenType.CONTROL] + [TokenType.NORMAL] * (len(tokens) - 3)
-scores = [0.0, 0.0, 0.0] + [-float(i) for i in range(len(tokens) - 3)]
+pieces = [SPACE] + [chr(c) for c in range(33, 127)] + [SPACE + chr(c) for c in range(ord("a"), ord("z") + 1)]
+byte_tokens = [f"<0x{b:02X}>" for b in range(128)]
+tokens = ["<unk>", "<s>", "</s>"] + byte_tokens + pieces
+types = [TokenType.UNKNOWN, TokenType.CONTROL, TokenType.CONTROL] + [TokenType.BYTE] * len(byte_tokens) + [TokenType.NORMAL] * len(pieces)
+scores = [0.0, 0.0, 0.0] + [0.0] * len(byte_tokens) + [-float(i) for i in range(len(pieces))]
 n_vocab = len(tokens)
 
 w = GGUFWriter(out, "llama")

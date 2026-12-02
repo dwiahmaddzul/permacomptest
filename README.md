@@ -63,13 +63,13 @@ not slow the other tests.
 | Lightweight sensor AI | "Traditional" AI on synthetic sensor data, no permission needed: 38 hand-made features per 2.56 s accelerometer window at 50 Hz (as in UCI HAR), a random forest (20 trees) trained in the page, peak-based step counting, a constant-velocity Kalman filter and Douglas-Peucker simplification for GPS tracks | time per window for features, prediction and step counting, CPU duty of nonstop 50 Hz monitoring, training time, GPS points per second |
 | Heat endurance | All-core GEMM for 30, 60 or 180 s | throughput per second, early peak vs. held performance, battery drop |
 
-## Live tests (need permission)
+## Live tests
 
 These run on demand, outside the automatic run, because they need the visitor
-to hold the phone, point the camera or go outdoors. Each one first shows a
-"before you start" panel that says which permission the browser will ask for,
-how long the test takes and what is kept; the browser's own prompt only appears
-after **Allow and start**.
+to hold the phone, point the camera, go outdoors or type. Each one first shows a
+"before you start" panel that says which permission the browser will ask for
+(or, for the chat, what will be downloaded), how long the test takes and what
+is kept; the browser's own prompt only appears after **Allow and start**.
 
 | Live test | What it does | Kept |
 |---|---|---|
@@ -77,6 +77,7 @@ after **Allow and start**.
 | Motion sensors | 10 s of accelerometer and gyroscope events: hold still, then walk | sample rate, interval jitter, noise floor (quietest second), gyroscope present, steps counted |
 | Location (GPS) | Waits up to 40 s for the first fix, then watches for 15 s | time to first fix, accuracy (first, best, median), update rate, median drift between fixes |
 | Listening station (field mode) | Runs until stopped: every 10 s to 5 min it listens for 5 s, computes ACI and NDSI and, if chosen, runs EfficientAT; keeps the screen awake and logs gaps when the browser pauses the page. Below 30% battery the interval doubles, below 15% it is at least 5 min and indices only. A black screen (double-tap to leave) saves power on OLED screens; its small note moves so nothing burns in | per-line index values, top sound label, battery level, interval and saver level; session summary with battery drain per hour; CSV export. No audio is stored |
+| Chat with a language model | Suggests the largest model that still writes about 5 tokens/s here (from a measured model scaled by file size, or roughly from memory bandwidth, and only if it fits in memory), then a plain chat with llama.cpp (wllama) on the CPU, streamed as it writes; works with models that have no chat template too | tokens per second and time until the answer starts, per answer and as a median. What is typed and answered is not stored or sent. It also counts for grade level 6 |
 | Microcontroller board (beta) | Reads JSON result lines over Web Serial from a board running compatible firmware ([protocol](docs/MCU.md)); the page never writes firmware | board info, benchmark values, model latency and memory, mean power and energy per inference from a current sensor |
 
 Camera frames, motion samples and coordinates stay in memory while a test runs
@@ -99,9 +100,13 @@ The results open with a grade: how far up a ladder of real jobs the device gets.
 | 7 | Image to text | the vision-language model describes a photo within 45 s |
 
 The grade is the last level reached without a gap. A level that failed caps the
-grade; a level that was not tested turns it into a minimum ("at least level 2"),
-never a guess. Strengths above the cap are listed separately, so one weak spot
-does not hide them. Detection is judged at the best settings Tune found, so an
+grade. A short run cannot judge the higher levels, so the grade counts only what
+was tested: Lite mode shows "2/2, level 2 of 2 tested", not a low score out of
+7, and says that the rest was not tested. *Continue the grading* then runs only
+the missing tests and adds them to the same results: one button up to level 5
+(a small download) and one up to level 7 (language and vision-language models,
+a few hundred MB), so the data cost is a choice. Strengths above the cap are
+listed separately, so one weak spot does not hide them. Detection is judged at the best settings Tune found, so an
 old phone is not marked down for a thread count that does not suit it. The grade
 also shows the CPU compute (f32 GFLOPS, all cores) and memory bandwidth for
 comparing devices.
@@ -252,9 +257,11 @@ python3 scripts/make_test_gguf.py test/fixtures/tiny-random-llama.gguf
 `test/smoke.mjs` drives a local Chrome through the presets and then every
 offline test (the VLM needs Hugging Face, so it is left out), including Tune and
 the LLM path with a tiny random-weight GGUF fixture. It checks the grade, the
-recipe and its profile file, the station's dark screen and battery saver, and
-a reload and run on the static-host setup with the server stopped, as in the
-field. The live tests run against
+recipe and its profile file, the station's dark screen and battery saver, a
+reload and run on the static-host setup with the server stopped, as in the
+field, a Lite run followed by *Continue the grading*, and a two-question chat
+with the test model (whose vocabulary has ASCII byte tokens, so any typed text
+can be tokenized). The live tests run against
 Chrome's fake camera and microphone, synthetic `devicemotion` events and an
 emulated location, through their consent panels; the test also checks that no
 coordinates reach the report. It checks the share link round trip and the
