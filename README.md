@@ -4,8 +4,11 @@
 in the browser and maps which local AI tasks a device can handle: object
 detection, tracking, body pose, segmentation, sound and bioacoustics,
 lightweight sensor AI, small language models and a vision-language model, plus
-the raw CPU, memory and thermal numbers behind them. Live tests read the real
-camera, motion sensors and GPS, each only after a plain-language consent step.
+the raw CPU, memory and thermal numbers behind them. The result opens with a
+device grade, a level on a ladder of real jobs, and a Tune mode finds the
+thread count and input sizes that suit the device. Live tests read the real
+camera, motion sensors, GPS and microphone, each only after a plain-language
+consent step.
 
 Live: **https://permacomptest.dwiahmad.com**
 
@@ -20,18 +23,21 @@ with no install, no account and no server-side processing.
 > tracking, pose, segmentasi, pengenalan suara dan bioakustik, AI ringan untuk
 > sensor, LLM dan VLM kecil, serta kemampuan CPU, memori, dan ketahanan panasnya.
 > Uji langsung memakai kamera, sensor gerak, dan GPS sungguhan, selalu dengan
-> penjelasan izin lebih dulu. Hasilnya berupa peta
-> kemampuan: tugas mana yang sanggup, terbatas, atau tidak praktis. Semua berjalan
+> penjelasan izin lebih dulu. Hasilnya dibuka dengan nilai perangkat (tingkat 1
+> sampai 7 pada tangga pekerjaan nyata), lalu peta kemampuan: tugas mana yang
+> sanggup, terbatas, atau tidak praktis. Mode Setel mencari jumlah thread dan
+> ukuran input terbaik untuk HP itu sendiri. Semua berjalan
 > di perangkat, tidak ada data yang dikirim ke server. Antarmuka tersedia dalam
 > Bahasa Indonesia dan English.
 
-## Three modes
+## Four modes
 
 | Mode | Tests | Download | Time on a mid-range phone |
 |---|---|---|---|
 | **Lite** (Hemat) | CPU, soundscape indices, sensor AI: nothing that needs a model | none beyond the page | under a minute |
 | **Quick** (Cepat) | CPU, image classification, object detection, sound (EfficientAT mn04), soundscape indices, sensor AI, short repetitions | about 25 MB, once | about a minute |
-| **Pro** | everything automatic: adds YOLO11n, body pose, segmentation, the larger sound model, a language model (plus a WebGPU run where available), the vision-language model and 60 s of heat endurance, with full repetitions | about 500 MB, once | several minutes plus downloads |
+| **Pro** | everything automatic: adds YOLO11n, body pose, segmentation, the larger sound model, a language model (plus a WebGPU run where available), the vision-language model, 60 s of heat endurance and Tune, with full repetitions | about 500 MB, once | several minutes plus downloads |
+| **Tune** (Setel) | CPU, Tune, sound (EfficientAT mn04), soundscape indices, sensor AI: finds the best settings for this device and grades it | about 16 MB, once | about a minute |
 
 Download sizes are what actually travels: GitHub Pages serves the runtimes and
 models gzip-compressed (the 14.8 MB ONNX Runtime wasm arrives as 3.9 MB).
@@ -70,13 +76,66 @@ after **Allow and start**.
 | Camera detection and tracking | YOLO26n at 320 px on live camera frames, plus an IoU tracker with a constant-velocity guess that gives each object an ID (the idea behind SORT) | end-to-end FPS, inference and loop time, number of IDs |
 | Motion sensors | 10 s of accelerometer and gyroscope events: hold still, then walk | sample rate, interval jitter, noise floor (quietest second), gyroscope present, steps counted |
 | Location (GPS) | Waits up to 40 s for the first fix, then watches for 15 s | time to first fix, accuracy (first, best, median), update rate, median drift between fixes |
-| Listening station (field mode) | Runs until stopped: every 10 s to 5 min it listens for 5 s, computes ACI and NDSI and, if chosen, runs EfficientAT; keeps the screen awake and logs gaps when the browser pauses the page | per-line index values, top sound label, battery level; session summary with battery drain per hour; CSV export. No audio is stored |
+| Listening station (field mode) | Runs until stopped: every 10 s to 5 min it listens for 5 s, computes ACI and NDSI and, if chosen, runs EfficientAT; keeps the screen awake and logs gaps when the browser pauses the page. Below 30% battery the interval doubles, below 15% it is at least 5 min and indices only. A black screen (double-tap to leave) saves power on OLED screens; its small note moves so nothing burns in | per-line index values, top sound label, battery level, interval and saver level; session summary with battery drain per hour; CSV export. No audio is stored |
 | Microcontroller board (beta) | Reads JSON result lines over Web Serial from a board running compatible firmware ([protocol](docs/MCU.md)); the page never writes firmware | board info, benchmark values, model latency and memory, mean power and energy per inference from a current sensor |
 
 Camera frames, motion samples and coordinates stay in memory while a test runs
 and are dropped after it; reports and share links carry only the numbers in the
 last column. The microphone try-out in the sound results uses the same consent
 step.
+
+## Device grade
+
+The results open with a grade: how far up a ladder of real jobs the device gets.
+
+| Level | Job | Reached when |
+|---|---|---|
+| 1 | Data logger | WebAssembly runs |
+| 2 | Listener without a model | soundscape indices use at most 50% CPU and sensor AI at most 10% |
+| 3 | Listener with a model | EfficientAT uses at most 50% CPU when listening nonstop |
+| 4 | Periodic camera | one YOLO26n detection at 320 px at least every 2 s |
+| 5 | Live camera | tracking at about 8 FPS (from detection), or 10 FPS from the live camera |
+| 6 | Language assistant | the tested language model writes at least 4 tokens/s |
+| 7 | Image to text | the vision-language model describes a photo within 45 s |
+
+The grade is the last level reached without a gap. A level that failed caps the
+grade; a level that was not tested turns it into a minimum ("at least level 2"),
+never a guess. Strengths above the cap are listed separately, so one weak spot
+does not hide them. Detection is judged at the best settings Tune found, so an
+old phone is not marked down for a thread count that does not suit it. The grade
+also shows the CPU compute (f32 GFLOPS, all cores) and memory bandwidth for
+comparing devices.
+
+## Tune (Setel): the best settings for this device
+
+The page normally guesses how many threads to use from the number of cores.
+On phones with big and little cores that guess is often wrong. Tune measures
+instead:
+
+1. **Thread scaling, two ways**, with the hand-written kernels for every thread
+   count from 1 to N. *Free*: each worker loops on its own, like separate jobs.
+   *Synchronised*: workers split each step and wait for each other at a
+   barrier (Atomics on a SharedArrayBuffer), the way one model's operators run
+   in ONNX Runtime or llama.cpp. Every step lasts as long as the slowest core,
+   so on big.LITTLE phones the synchronised curve peaks well below N.
+2. **ONNX Runtime with the real model.** YOLO26n at 320 px with the usual
+   guess, the peak of each curve, all cores and at least one smaller count,
+   each in its own worker (ONNX Runtime fixes its thread count at start-up).
+   The fastest count is checked a second time; the page only moves away from
+   the usual guess for a gain of at least 5%.
+3. **Input sizes** 256, 320, 416, 512 and 640 px at the best count. On a slow
+   device, sizes above 320 px are estimated from the operation count once a
+   frame takes longer than 1.5 s.
+
+The recipe then gives threads for ONNX Runtime (measured) and for llama.cpp
+(estimated from the synchronised curve), the largest input size for live
+tracking (12 FPS before the camera overhead), for counting (3 FPS) and for a
+camera trap (up to 3 s per photo), fewer threads for jobs that run for hours if
+the heat test showed throttling, and station settings. *Apply* keeps the recipe
+in this browser: the next tests, the live camera and the listening station use
+it (the ONNX Runtime thread count from the next page load). *Download profile*
+saves a `permacomptest-profile/1` JSON with the settings and the numbers behind
+them, for your own apps or firmware.
 
 ## A second life
 
@@ -133,6 +192,8 @@ them as an honest lower bound.
   coordinates are processed in memory and never saved, sent or added to
   reports; only timing and accuracy numbers are kept.
 - No analytics, no cookies, no third-party scripts.
+- Settings applied from Tune and the listening-station log stay in this
+  browser's local storage; both can be removed from the page.
 - Download sizes are shown before a test starts. Vision and sound models (4 to
   20 MB each) and the runtimes are cached by the browser; GGUF models are cached
   in the browser's private storage (OPFS) and can be deleted from the page.
@@ -144,8 +205,12 @@ them as an honest lower bound.
 - **Threads on a static host.** WebAssembly threads need `SharedArrayBuffer`,
   which needs a cross-origin isolated page (COOP + COEP headers). GitHub Pages
   cannot send custom headers, so `coi.js` registers `sw.js`, a service worker
-  that adds the headers, and reloads once. The same worker caches the app for
-  offline use. `_headers` (Cloudflare Pages, Netlify) and `.htaccess` (Apache,
+  that adds the headers, and reloads once. The same worker keeps the app for
+  offline use: the page files are cached as one versioned set at install and
+  served from it, so a slow or broken connection can never mix two versions;
+  a new version installs in the background and the page offers a reload. The
+  about section says whether the page and Lite mode are ready offline, and the
+  listening station says the same for its chosen analysis. `_headers` (Cloudflare Pages, Netlify) and `.htaccess` (Apache,
   LiteSpeed) give native headers on hosts that support them.
 - **Kernels.** `kernels/kernels.c` is built with plain clang and wasm-ld, no
   Emscripten and no libc, into three ~4 KB modules. Each benchmark runs in its
@@ -183,9 +248,11 @@ python3 scripts/make_test_gguf.py test/fixtures/tiny-random-llama.gguf
 
 ### Tests
 
-`test/smoke.mjs` drives a local Chrome through the Quick and Pro presets and then
-every offline test (the VLM needs Hugging Face, so it is left out), including the
-LLM path with a tiny random-weight GGUF fixture. The live tests run against
+`test/smoke.mjs` drives a local Chrome through the presets and then every
+offline test (the VLM needs Hugging Face, so it is left out), including Tune and
+the LLM path with a tiny random-weight GGUF fixture. It checks the grade, the
+recipe and its profile file, the station's dark screen and battery saver, and
+an offline reload and run on the static-host setup. The live tests run against
 Chrome's fake camera and microphone, synthetic `devicemotion` events and an
 emulated location, through their consent panels; the test also checks that no
 coordinates reach the report. It checks the share link round trip and the
@@ -199,8 +266,8 @@ CHROME=/path/to/chrome node test/smoke.mjs
 ## Results file
 
 `Download JSON` saves a `permacomptest/1` document with the device profile,
-every measurement and the per-run timings, for collecting results across
-devices.
+every measurement and the per-run timings, the device grade and the Tune
+results, for collecting results across devices.
 
 ## Ideas and roadmap
 
@@ -210,6 +277,10 @@ devices.
 - OCR, monocular depth and face detection rows in the capability map
 - Text embeddings and a small on-device RAG demo over field notes
 - WebGPU runs for the vision models, and audio or video input to multimodal models
+- Lumbung HP (a phone barn): compare several retired phones and share out the
+  roles (one listens, one counts, one logs), with results passed between phones
+  by QR code, no internet needed
+- A measured llama.cpp thread sweep in Tune when a language model is already saved
 - Firmware for the microcontroller protocol on ESP32-S3, RP2350 and nRF52840, with the same kernels as the browser build, plus a current-sensor probe for energy per inference
 - Compass (magnetometer), ambient light and barometer rows where browsers expose them
 - A trained activity model from a public dataset (UCI HAR) next to the synthetic one

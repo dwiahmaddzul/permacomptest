@@ -85,6 +85,43 @@ function benchSync(kind, param, startAt, endAt) {
   return { work: calls * k.work, ms: now() - t0, calls: calls, sink: sink };
 }
 
+// Split work, the way one model's operators run in ONNX Runtime or llama.cpp:
+// every worker does one block per step, then waits at a barrier for the
+// others, so each step lasts as long as the slowest core. Worker 0 decides
+// when time is up before it reaches the barrier; everyone reads that decision
+// after the barrier, so all workers stop after the same step.
+// Shared Int32Array b: [arrived, generation, stop].
+function barrier(b, n) {
+  const gen = Atomics.load(b, 1);
+  if (Atomics.add(b, 0, 1) === n - 1) {
+    Atomics.store(b, 0, 0);
+    Atomics.add(b, 1, 1);
+    Atomics.notify(b, 1);
+  } else {
+    let spin = 0;
+    while (Atomics.load(b, 1) === gen) {
+      if (++spin > 4000) Atomics.wait(b, 1, gen, 2);
+    }
+  }
+}
+function benchBarrier(kind, param, sab, idx, n, startAt, ms) {
+  const k = prepare(kind, param);
+  const b = new Int32Array(sab);
+  let sink = 0;
+  while (wall() < startAt) sink += k.call();
+  barrier(b, n);
+  const t0 = now();
+  let steps = 0;
+  for (;;) {
+    sink += k.call();
+    steps++;
+    if (idx === 0 && now() - t0 >= ms) Atomics.store(b, 2, 1);
+    barrier(b, n);
+    if (Atomics.load(b, 2) === 1) break;
+  }
+  return { work: steps * k.work, ms: now() - t0, steps: steps, sink: sink };
+}
+
 // Sustained load: report throughput once per tick until `ms` has passed.
 function sustain(param, ms, tickMs) {
   const k = prepare('gemm', param);
@@ -137,6 +174,8 @@ self.onmessage = function (e) {
       finish(bench(m.kind, m.param, m.ms, m.warmMs || 200));
     } else if (m.cmd === 'benchSync') {
       finish(benchSync(m.kind, m.param, m.startAt, m.endAt));
+    } else if (m.cmd === 'benchBarrier') {
+      finish(benchBarrier(m.kind, m.param, m.sab, m.idx, m.n, m.startAt, m.ms));
     } else if (m.cmd === 'sustain') {
       finish(sustain(m.param, m.ms, m.tickMs || 1000));
     } else if (m.cmd === 'memprobe') {

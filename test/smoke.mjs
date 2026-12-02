@@ -33,12 +33,14 @@ const page = await open('http://localhost:8080/', phone);
 const dev = await page.evaluate(() => window.permacomptest.state.device);
 log('device', JSON.stringify({ coi: dev.coi, cores: dev.cores, mem: dev.memoryGB, wasm: dev.wasm, gpu: dev.gpu?.available, browser: dev.browser, os: dev.os }));
 await page.screenshot({ path: `${out}/01-idle-phone.png`, fullPage: true });
-const TESTS = ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-soundscape', 't-sensor', 't-llm', 't-vlm'];
+const TESTS = ['t-cpu', 't-tune', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-soundscape', 't-sensor', 't-llm', 't-vlm'];
 const picked = () => page.evaluate((ids) => ids.filter((id) => document.getElementById(id).checked).map((id) => id.slice(2)).join(','), TESTS);
 log('quick preset:', await picked(), '|', await page.$eval('#modeTotal', (e) => e.textContent));
 
 await page.click('.mode[data-mode="lite"]');
 log('lite preset:', await picked(), '|', await page.$eval('#modeTotal', (e) => e.textContent));
+await page.click('.mode[data-mode="tune"]');
+log('tune preset:', await picked(), '|', await page.$eval('#modeTotal', (e) => e.textContent), '|', await page.$eval('#pickCount', (e) => e.textContent));
 
 // The Pro key turns on everything, multimodal included
 await page.click('.mode[data-mode="pro"]');
@@ -51,7 +53,7 @@ await page.evaluate((full) => {
   const sel = document.getElementById('o-sus-sec');
   sel.append(new Option('6', '6'));
   sel.value = '6';
-  for (const id of ['t-cpu', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-soundscape', 't-sensor', 't-llm']) document.getElementById(id).checked = true;
+  for (const id of ['t-cpu', 't-tune', 't-sustain', 't-cls', 't-det', 't-pose', 't-seg', 't-audio', 't-soundscape', 't-sensor', 't-llm']) document.getElementById(id).checked = true;
   document.getElementById('t-vlm').checked = false;
   document.getElementById('o-det-11').checked = full;
   document.getElementById('o-audio-big').checked = full;
@@ -72,7 +74,7 @@ await page.waitForFunction(() => window.permacomptest.state.running === false, {
 log(`run took ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 const R = await page.evaluate(() => {
   const R = window.permacomptest.state.R;
-  return JSON.parse(JSON.stringify({ errors: R.errors, cpu: R.cpu, wasmMemMB: R.wasmMemMB, sustain: R.sustain, vision: R.vision, audio: R.audio, soundscape: R.soundscape, sensorAi: R.sensorAi, llm: R.llm, hidden: R.hidden }));
+  return JSON.parse(JSON.stringify({ errors: R.errors, cpu: R.cpu, wasmMemMB: R.wasmMemMB, sustain: R.sustain, vision: R.vision, audio: R.audio, soundscape: R.soundscape, sensorAi: R.sensorAi, llm: R.llm, hidden: R.hidden, tune: R.tune }));
 });
 log('errors', JSON.stringify(R.errors));
 if (R.cpu) log('cpu st gemm', JSON.stringify(R.cpu.st.gemm), 'mt', R.cpu.mt.gemm.total.toFixed(1), 'read', R.cpu.st.readGBs.toFixed(1), R.cpu.mt.read.total.toFixed(1), 'scaling', R.cpu.mt.scaling.toFixed(2));
@@ -99,6 +101,22 @@ for (const id of ['yolo26n-pose', 'yolo26n-seg']) {
   const s = v && (v.sizes[640] || v.sizes[320]);
   if (s) log(`${id} sample: ${s.pred.length} dets; first ${JSON.stringify({ label: s.pred[0]?.label, score: s.pred[0]?.score?.toFixed(2), kpts: s.pred[0]?.kpts?.length, maskArea: s.pred[0]?.maskArea })}`);
 }
+if (R.tune) {
+  const T = R.tune;
+  log(`tune curves free ${T.curves.free.map((c) => `${c.k}:${c.gflops.toFixed(1)}`).join(' ')} sync ${T.curves.sync.map((c) => `${c.k}:${c.gflops.toFixed(1)}`).join(' ')} kFree ${T.kFree} kSync ${T.kSync}`);
+  log(`tune ort ${T.ort.error || T.ort.rows.map((r) => `${r.k}t:${r.ms.toFixed(1)}ms`).join(' ')} best ${T.ort.best?.k} gain ${T.ort.gain?.toFixed(2)} | sizes ${Object.entries(T.sizes || {}).map(([k, v]) => `${k}:${v.ms.toFixed(0)}${v.basis === 'estimate' ? '~' : ''}`).join(' ')}`);
+}
+log('grade:', await page.$eval('.grade', (e) => e.innerText.replace(/\n+/g, ' | ').slice(0, 400)).catch(() => '(none)'));
+log('lcd status:', await page.$eval('#lcdStatus', (e) => e.textContent));
+log('tune card:', await page.$eval('.tune', (e) => e.innerText.replace(/\n+/g, ' | ').slice(0, 700)).catch(() => '(none)'));
+await page.click('.tune-apply');
+log('tune apply:', await page.$eval('.tune-status', (e) => e.textContent), '| saved', await page.evaluate(() => localStorage.getItem('pct-profile')));
+log('profile file:', await page.evaluate(async () => {
+  const { recipe, profileFile } = await import('/js/tune.js');
+  const R = window.permacomptest.state.R;
+  const f = profileFile(R, recipe(R, 2), { version: 'test' });
+  return JSON.stringify({ schema: f.schema, threads: f.threads, det: [f.detection.track_px, f.detection.count_px, f.detection.trap_px], station: f.station }).slice(0, 300);
+}));
 log('capability map:\n' + await page.$eval('.verdict', (e) => e.innerText).catch(() => '(none)'));
 log('lcd:', await page.$eval('#lcdRows', (e) => e.innerText.replace(/\n/g, ' | ')));
 for (const m of R.llm || []) log(`llm ${m.name}: pp ${m.pp?.toFixed(1)} tg ${m.tg?.toFixed(1)} threads ${m.threads} mt ${m.multithread} load ${m.loadMs?.toFixed(0)} ms runs ${JSON.stringify(m.runs)}`);
@@ -115,7 +133,9 @@ if (await page.$('.mic-btn')) {
 
 // Live tests: each one shows a consent panel first, then runs.
 const liveCard = (key) => `.live-card[data-live="${key}"]`;
+const openCard = (key) => page.$eval(liveCard(key), (d) => { d.open = true; });
 async function runLiveTest(key, during) {
+  await openCard(key);
   await page.click(`${liveCard(key)} .live-start`);
   await page.waitForSelector(`${liveCard(key)} .consent`, { timeout: 5000 });
   const consent = await page.$eval(`${liveCard(key)} .consent`, (e) => e.innerText.replace(/\n+/g, ' | ').slice(0, 160));
@@ -160,6 +180,8 @@ await page.evaluate(() => {
   s.value = '2';
   document.getElementById('st-mode').value = 'indices';
 });
+await openCard('station');
+log('station ready line:', await page.$eval(`${liveCard('station')} .st-ready`, (e) => e.textContent));
 await page.click(`${liveCard('station')} .live-start`);
 await page.waitForSelector(`${liveCard('station')} .consent`, { timeout: 5000 });
 log('station consent:', await page.$eval(`${liveCard('station')} .consent`, (e) => e.innerText.replace(/\n+/g, ' | ').slice(0, 150)));
@@ -167,13 +189,23 @@ await page.click(`${liveCard('station')} .consent .btn-agree`);
 await new Promise((r) => setTimeout(r, 11000));
 log('station status:', await page.$eval(`${liveCard('station')} .live-status`, (e) => e.textContent));
 log('station table rows:', await page.$$eval(`${liveCard('station')} .station-log tbody tr`, (r) => r.length));
+await page.click(`${liveCard('station')} .st-dark`);
+log('dark screen open:', await page.$eval('.dark-screen', (e) => e.innerText).catch(() => '(none)'));
+await page.click('.dark-screen', { count: 2, delay: 50 });
+log('dark screen closed:', !(await page.$('.dark-screen')));
+log('battery saver:', await page.evaluate(async () => {
+  const { ListeningStation } = await import('/js/station.js');
+  const s = new ListeningStation({ intervalSec: 60 });
+  const at = (level, charging) => { s.battery = { level, charging }; const e = s.effective(); return `${Math.round(level * 100)}%${charging ? '+' : ''}:${e.sec}s/L${e.level}`; };
+  return [at(0.8, false), at(0.25, false), at(0.1, false), at(0.1, true)].join(' ');
+}));
 await page.click(`${liveCard('station')} .live-stop`);
 await page.waitForFunction((sel) => document.querySelector(`${sel} .live-result`)?.textContent, { timeout: 10000 }, liveCard('station'));
 log('station result:', await page.$eval(`${liveCard('station')} .live-result`, (e) => e.textContent));
 log('station csv:', await page.evaluate(async () => {
   const { logToCsv, loadLog } = await import('/js/station.js');
   const csv = logToCsv(loadLog());
-  return `${csv.split('\n').length} lines, header ${csv.split('\n')[0].slice(0, 60)}...`;
+  return `${csv.split('\n').length} lines, header ${csv.split('\n')[0]}`;
 }));
 
 // Microcontroller protocol: parse sample lines as a board would print them
@@ -224,6 +256,19 @@ await p3.goto('http://localhost:8081/', { waitUntil: 'load' });
 await new Promise((r) => setTimeout(r, 4000));
 await p3.waitForFunction(() => document.documentElement.classList.contains('ready'), { timeout: 30000 });
 log('no-header host: crossOriginIsolated =', await p3.evaluate(() => self.crossOriginIsolated), 'controller =', await p3.evaluate(() => !!navigator.serviceWorker.controller));
+// Offline: run Lite once online (saves the kernels), then reload with the network off.
+await p3.click('.mode[data-mode="lite"]');
+await p3.evaluate(() => window.permacomptest.runAll());
+await new Promise((r) => setTimeout(r, 1500));
+log('offline state online:', await p3.$eval('#offlineState', (e) => e.textContent));
+await p3.setOfflineMode(true);
+await p3.reload({ waitUntil: 'load' });
+await p3.waitForFunction(() => document.documentElement.classList.contains('ready'), { timeout: 30000 });
+await p3.evaluate(() => window.permacomptest.runAll());
+log('offline run: isolated', await p3.evaluate(() => self.crossOriginIsolated), '| errors', await p3.evaluate(() => JSON.stringify(window.permacomptest.state.R.errors)), '| grade', await p3.$eval('.grade-level', (e) => e.textContent).catch(() => '(none)'));
+await new Promise((r) => setTimeout(r, 1500));
+log('offline state offline:', await p3.$eval('#offlineState', (e) => e.textContent), '| station:', await p3.$eval('.live-card[data-live="station"] .st-ready', (e) => e.textContent));
+await p3.setOfflineMode(false);
 
 // Dark mode screenshot
 const p4 = await browser.newPage();

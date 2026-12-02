@@ -13,7 +13,12 @@ export function el(tag, props = {}, ...kids) {
     else if (k === 'html') throw new Error('el(): html is not allowed, use children');
     else if (k.startsWith('on') && typeof v === 'function') e.addEventListener(k.slice(2), v);
     else if (k === 'dataset') Object.assign(e.dataset, v);
-    else if (k === 'style' && typeof v === 'object') Object.assign(e.style, v);
+    else if (k === 'style' && typeof v === 'object') {
+      for (const [sk, sv] of Object.entries(v)) {
+        if (sk.startsWith('--')) e.style.setProperty(sk, String(sv));
+        else e.style[sk] = sv;
+      }
+    }
     else e.setAttribute(k, v === true ? '' : String(v));
   }
   for (const c of kids.flat(Infinity)) {

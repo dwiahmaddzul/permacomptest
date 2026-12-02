@@ -25,7 +25,7 @@ const ratio = (id, s) => VISION_MODELS.yolo26n.gflops[s] / VISION_MODELS[id].gfl
 function visionFps(R, id) {
   const v = R.vision?.[id];
   if (v?.sizes?.[320]) return { fps: v.sizes[320].fps, basis: 'measured' };
-  const det = R.vision?.yolo26n?.sizes?.[320];
+  const det = bestDetFps(R);
   if (det) return { fps: det.fps * ratio(id, 320), basis: 'estimate' };
   return null;
 }
@@ -34,8 +34,8 @@ function visionFps(R, id) {
 export function capabilityMap(R, t, lang) {
   const rows = [];
   const add = (key, group, title, status, text, basis, value, unit) => rows.push({ key, group, title, status, text, basis, value, unit });
-  const none = (key, group, title) => add(key, group, title, 'none', t('cap.untested'), 'none');
-  const noneLive = (key, group, title) => add(key, group, title, 'none', t('cap.live.untested'), 'none');
+  const none = (key, group, title) => { add(key, group, title, 'none', t('cap.untested'), 'none'); rows[rows.length - 1].todo = 'test'; };
+  const noneLive = (key, group, title) => { add(key, group, title, 'none', t('cap.live.untested'), 'none'); rows[rows.length - 1].todo = 'live'; };
   const live = R.live || {};
   const d = R.device;
 
@@ -55,10 +55,13 @@ export function capabilityMap(R, t, lang) {
     add('cls', 'vision', t('cap.cls'), st, t(`v.cls.${k}`, { ms: msTxt }), 'measured', ms, 'ms');
   } else none('cls', 'vision', t('cap.cls'));
 
+  // Detection: the plain test, or Setel's timings when they are faster (or the only ones).
   const det = R.vision?.yolo26n;
-  if (det?.sizes?.[320]) {
-    const f320 = det.sizes[320].fps;
-    const f640 = det.sizes[640]?.fps ?? 0;
+  const bestDet = bestDetFps(R);
+  if (bestDet) {
+    const f320 = bestDet.fps;
+    const t640 = R.tune?.sizes?.[640];
+    const f640 = Math.max(det?.sizes?.[640]?.fps ?? 0, t640?.basis === 'measured' && t640.ms > 0 ? 1000 / t640.ms : 0);
     let st, text;
     if (f640 >= 15) { st = 'good'; text = t('v.det.rt640', { fps: fmt3(f640, lang) }); }
     else if (f320 >= 15) { st = 'good'; text = t('v.det.rt320', { fps: fmt3(f320, lang) }); }
@@ -206,6 +209,77 @@ export function capabilityMap(R, t, lang) {
   return rows;
 }
 
+// Detection speed at 320 px: the better of the plain test and the tuned
+// settings found by Setel mode, so a device is judged at its best.
+export function bestDetFps(R) {
+  const plain = R.vision?.yolo26n?.sizes?.[320]?.fps;
+  const t320 = R.tune?.sizes?.[320];
+  const tf = t320 && t320.basis === 'measured' && t320.ms > 0 ? 1000 / t320.ms : null;
+  const v = [plain, tf].filter((x) => Number.isFinite(x));
+  if (!v.length) return null;
+  const fps = Math.max(...v);
+  const k = R.tune?.ort?.best?.k;
+  // Only worth a note when Setel used a different thread count than the plain test.
+  const tuned = tf != null && tf === fps && (!Number.isFinite(plain) || (tf > plain * 1.05 && k !== R.vision?.yolo26n?.threads));
+  return { fps, tuned, threads: k };
+}
+
+// Device grade: a ladder of real jobs, from lightest to heaviest. The grade is
+// the last rung reached without a gap: a rung that failed caps it, a rung that
+// was not tested makes it a minimum ("at least"), never a guess.
+export const GRADE_MAX = 7;
+export function deviceGrade(R, t, lang) {
+  const live = R.live || {};
+  const rungs = [];
+  const rung = (n, key, status, why) => rungs.push({ n, key, status, why });
+  const pct = (x) => fmt(x * 100, lang, x < 0.01 ? 2 : 1);
+
+  const ran = !!(R.cpu || R.soundscape || R.sensorAi || R.sustain || Object.keys(R.vision || {}).length || Object.keys(R.audio || {}).length || (R.llm || []).length || (R.vlm || []).length || R.tune);
+  rung(1, 'logger', ran ? 'pass' : 'open', ran ? t('grade.r.logger.why') : null);
+
+  const ss = R.soundscape;
+  const har = R.sensorAi?.har;
+  if (!ss && !har) rung(2, 'listenLite', 'open', null);
+  else {
+    const ok = (!ss || ss.duty <= 0.5) && (!har || har.duty <= 0.1);
+    const why = ss ? t('grade.r.listenLite.why', { pct: pct(ss.duty) }) : t('grade.r.sensor.why', { pct: fmt(har.duty * 100, lang, 3) });
+    rung(2, 'listenLite', ok ? 'pass' : 'fail', why);
+  }
+
+  const au = R.audio?.['efficientat-mn04'] || R.audio?.['efficientat-mn10'];
+  if (!au) rung(3, 'listen', 'open', null);
+  else rung(3, 'listen', au.window.duty <= 0.5 ? 'pass' : 'fail', t('grade.r.listen.why', { pct: pct(au.window.duty) }));
+
+  const det = bestDetFps(R);
+  if (!det) rung(4, 'camPeriodic', 'open', null);
+  else rung(4, 'camPeriodic', det.fps >= 0.5 ? 'pass' : 'fail', t('grade.r.camPeriodic.why', { sec: fmt(1 / det.fps, lang, det.fps >= 1 ? 2 : 1) }));
+
+  const cam = live.camera?.ok && Number.isFinite(live.camera.fps) ? live.camera.fps : null;
+  if (!det && cam == null) rung(5, 'camLive', 'open', null);
+  else {
+    const ft = det ? det.fps / (1 + 0.003 * det.fps) : 0;
+    const ok = ft >= 8 || (cam != null && cam >= 10);
+    const why = cam != null ? t('grade.r.camLive.cam', { fps: fmt3(cam, lang) }) : t('grade.r.camLive.why', { fps: fmt3(ft, lang) });
+    rung(5, 'camLive', ok ? 'pass' : 'fail', why);
+  }
+
+  const llm = (R.llm || []).filter((l) => l && Number.isFinite(l.tg)).sort((a, b) => b.tg - a.tg)[0];
+  if (!llm) rung(6, 'language', 'open', null);
+  else rung(6, 'language', llm.tg >= 4 ? 'pass' : 'fail', t('grade.r.language.why', { tg: fmt3(llm.tg, lang), name: llm.name }));
+
+  const vlm = (R.vlm || []).filter((v) => v && Number.isFinite(v.totalMs)).sort((a, b) => a.totalMs - b.totalMs)[0];
+  if (!vlm) rung(7, 'multi', 'open', null);
+  else rung(7, 'multi', vlm.totalMs <= 45000 ? 'pass' : 'fail', t('grade.r.multi.why', { sec: fmt(vlm.totalMs / 1000, lang, 0) }));
+
+  let level = 0;
+  for (const r of rungs) { if (r.status !== 'pass') break; level = r.n; }
+  const stop = rungs.find((r) => r.n === level + 1) || null;
+  const sure = !stop || stop.status === 'fail';
+  // Strengths above the cap, so a single weak spot does not hide them.
+  const also = rungs.filter((r) => r.n > level + 1 && r.status === 'pass');
+  return { level, max: GRADE_MAX, sure, stop, rungs, also };
+}
+
 // Tested (or estimated) rows only: used for the LCD and the copied summary.
 export function verdicts(R, t, lang) {
   return capabilityMap(R, t, lang).filter((r) => r.status !== 'none');
@@ -253,7 +327,7 @@ export function secondLife(R, t, lang) {
   else if (good('soundscape')) roles.push({ key: 'listenLite', why: t('role.listenLite.why', { pct: fmt(R.soundscape.duty * 100, lang, 2) }) });
 
   const cam = R.live?.camera;
-  const det = R.vision?.yolo26n?.sizes?.[320];
+  const det = bestDetFps(R);
   if (cam?.ok && Number.isFinite(cam.fps) && cam.fps >= 3) roles.push({ key: 'counter', why: t('role.counter.why', { fps: fmt3(cam.fps, lang) }) });
   else if (det && det.fps >= 4) roles.push({ key: 'counter', why: t('role.counter.why', { fps: fmt3(det.fps, lang) }) });
   else if (det && det.fps >= 0.05) roles.push({ key: 'trap', why: t('role.trap.why', { sec: fmt(1 / det.fps, lang, det.fps >= 1 ? 1 : 0) }) });

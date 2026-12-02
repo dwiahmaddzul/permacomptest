@@ -25,6 +25,7 @@ export function buildReport(R, label, version) {
     live: R.live && Object.keys(R.live).length ? R.live : null,
     llm: R.llm || [],
     vlm: R.vlm || [],
+    tune: R.tune || null,
   };
 }
 
@@ -43,6 +44,8 @@ export function summaryText(report, items, t, lang) {
   const L = [];
   const name = report.label || deviceName(report.device, '?');
   L.push(`PermaCompTest: ${name}`);
+  const g = report.grade;
+  if (g) L.push(`${t('grade.title')}: ${t(g.atLeast ? 'grade.levelMin' : 'grade.level', { n: g.level, max: g.max })} (${t(`grade.r.${g.rung}`)})`);
   const d = report.device || {};
   L.push(`${d.browser || '?'}, ${d.cores || '?'} ${lang === 'id' ? 'inti' : 'cores'}, RAM ${d.memoryGB ? '~' + d.memoryGB + ' GB' : '?'}`);
   const c = report.cpu;

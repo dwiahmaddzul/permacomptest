@@ -68,7 +68,7 @@ export function summarizeLog(log) {
 }
 
 export function logToCsv(log) {
-  const head = ['time', 'type', 'aci', 'ndsi', 'dbfs', 'top_label', 'top_score', 'eco_labels', 'process_ms', 'battery_pct', 'charging', 'page_visible', 'gap_seconds'];
+  const head = ['time', 'type', 'aci', 'ndsi', 'dbfs', 'top_label', 'top_score', 'eco_labels', 'process_ms', 'battery_pct', 'charging', 'page_visible', 'gap_seconds', 'interval_s', 'saver_level'];
   const q = (v) => (v == null ? '' : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   const lines = [head.join(',')];
   for (const e of log) {
@@ -77,6 +77,7 @@ export function logToCsv(log) {
       e.aci != null ? e.aci.toFixed(1) : '', e.ndsi != null ? e.ndsi.toFixed(3) : '', e.dbfs != null ? e.dbfs.toFixed(1) : '',
       e.top || '', e.topScore != null ? e.topScore.toFixed(3) : '', (e.eco || []).join('; '),
       e.ms != null ? e.ms.toFixed(1) : '', e.batt ?? '', e.charging ?? '', e.visible ?? '', e.gapSec ?? '',
+      e.iv ?? e.interval ?? '', e.lvl ?? e.level ?? '',
     ].map(q).join(','));
   }
   return lines.join('\n');
@@ -84,8 +85,10 @@ export function logToCsv(log) {
 
 export class ListeningStation {
   // mode: 'indices' (no model, lightest) | 'model' (indices + EfficientAT mn04)
-  constructor({ mode = 'indices', intervalSec = 60, windowSec = 5, threads = 1, onEntry, onStatus } = {}) {
+  constructor({ mode = 'indices', intervalSec = 60, windowSec = 5, threads = 1, adaptive = true, onEntry, onStatus } = {}) {
     this.mode = mode;
+    this.adaptive = adaptive;
+    this.level = 0;
     this.intervalSec = Math.max(2, intervalSec);
     this.windowSec = Math.max(1, Math.min(10, windowSec));
     this.threads = threads;
@@ -136,6 +139,17 @@ export class ListeningStation {
     this.timer = setInterval(() => this.tick(), 1000);
   }
 
+  // Battery saver: as the battery runs low the interval stretches (and the model
+  // is skipped near the end), so a long deployment fades out slowly instead of
+  // stopping early. Level 0 = normal, 1 = below 30%, 2 = below 15%.
+  effective() {
+    const b = this.battery;
+    if (!this.adaptive || !b || b.charging || !Number.isFinite(b.level)) return { sec: this.intervalSec, level: 0 };
+    if (b.level <= 0.15) return { sec: Math.max(300, this.intervalSec * 4), level: 2 };
+    if (b.level <= 0.3) return { sec: Math.max(60, this.intervalSec * 2), level: 1 };
+    return { sec: this.intervalSec, level: 0 };
+  }
+
   async lockScreen() {
     try { this.wake = await navigator.wakeLock?.request('screen'); } catch { this.wake = null; }
   }
@@ -143,11 +157,19 @@ export class ListeningStation {
   async tick() {
     if (!this.running || this.busy) return;
     const now = Date.now();
+    const eff = this.effective();
+    if (eff.level !== this.level) {
+      this.level = eff.level;
+      const a = { type: 'adapt', t: now, level: eff.level, interval: eff.sec };
+      this.log.push(a);
+      saveLog(this.log);
+      this.onEntry?.(a);
+    }
     const since = (now - this.lastTick) / 1000;
-    if (since < this.intervalSec) return;
+    if (since < eff.sec) return;
     // A late tick means the browser paused us (screen off, tab hidden).
-    if (since > this.intervalSec * 2 + 5) {
-      const gap = { type: 'gap', t: now, gapSec: Math.round(since - this.intervalSec) };
+    if (since > eff.sec * 2 + 5) {
+      const gap = { type: 'gap', t: now, gapSec: Math.round(since - eff.sec) };
       this.log.push(gap);
       this.onEntry?.(gap);
     }
@@ -161,7 +183,7 @@ export class ListeningStation {
       const t0 = performance.now();
       const idx = soundscapeIndices(win, this.sr);
       const entry = { type: 'entry', t: now, aci: idx.aci, ndsi: idx.ndsi, dbfs: idx.dbfs };
-      if (this.mode === 'model') {
+      if (this.mode === 'model' && eff.level < 2) {
         const x = await resampleTo(win, this.sr, AUDIO_SR);
         const r = await classifySamples('efficientat-mn04', x, this.threads);
         entry.top = r.pred[0]?.label;
@@ -169,6 +191,8 @@ export class ListeningStation {
         entry.eco = r.eco.filter((e) => ECO_CLASSES.includes(e.label)).map((e) => e.label);
       }
       entry.ms = performance.now() - t0;
+      entry.iv = eff.sec;
+      if (eff.level) entry.lvl = eff.level;
       if (this.battery) { entry.batt = Math.round(this.battery.level * 100); entry.charging = this.battery.charging; }
       entry.visible = !document.hidden;
       this.log.push(entry);

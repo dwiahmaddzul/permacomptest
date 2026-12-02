@@ -151,6 +151,48 @@ export async function runCpu({ features, quick = false, onStep } = {}) {
   return res;
 }
 
+// Thread scaling for Setel mode, for k = 1..N workers, measured two ways:
+//   free: every worker loops on its own (total throughput, like separate jobs)
+//   sync: workers split each step and wait for each other at a barrier (like
+//         the operators of one model in ONNX Runtime or llama.cpp)
+// With big and little cores the sync curve often peaks well below N, because
+// every step waits for the slowest core.
+export async function runScaling({ features, quick = false, onStep, signal } = {}) {
+  const mods = await loadKernels(features);
+  const best = mods.relaxed ? 'relaxed' : mods.simd ? 'simd' : 'scalar';
+  const N = threadCount();
+  const ms = quick ? 400 : 800;
+  const param = 192; // 14 MFLOP per block: about one operator's share on a phone core
+  const canSync = typeof SharedArrayBuffer === 'function' && !!self.crossOriginIsolated;
+  const wallNow = () => (typeof performance.timeOrigin === 'number' ? performance.timeOrigin + performance.now() : Date.now());
+  const out = { variant: best, threads: N, param, windowMs: ms, canSync, free: [], sync: [] };
+  const pool = Array.from({ length: N }, spawn);
+  try {
+    await Promise.all(pool.map((p) => p.call({ cmd: 'load', module: mods[best] })));
+    // Warm every worker first, so the optimising compiler is done before k = 1 is timed.
+    await Promise.all(pool.map((p) => p.call({ cmd: 'bench', kind: 'gemm', param, ms: 60, warmMs: quick ? 150 : 250 })));
+    for (let k = 1; k <= N; k++) {
+      if (signal?.aborted) throw new DOMException('aborted', 'AbortError');
+      const team = pool.slice(0, k);
+      onStep?.('free', k, N);
+      const a = wallNow() + 150;
+      const rs = await Promise.all(team.map((p) => p.call({ cmd: 'benchSync', kind: 'gemm', param, startAt: a, endAt: a + ms })));
+      out.free.push({ k, gflops: sum(rs.map(rate)) });
+      if (canSync) {
+        onStep?.('sync', k, N);
+        const sab = new SharedArrayBuffer(16);
+        const b = wallNow() + 150;
+        const rb = await Promise.all(team.map((p, i) => p.call({ cmd: 'benchBarrier', kind: 'gemm', param, sab, idx: i, n: k, startAt: b, ms })));
+        out.sync.push({ k, gflops: sum(rb.map((r) => r.work)) / rb[0].ms / 1e6 });
+      }
+      await sleep(60);
+    }
+  } finally {
+    pool.forEach(retire);
+  }
+  return out;
+}
+
 // Sustained all-core GEMM. onTick({ i, gflops, series }) once per second.
 export async function runSustained({ features, seconds = 30, onTick } = {}) {
   const mods = await loadKernels(features);
