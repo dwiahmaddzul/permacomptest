@@ -19,7 +19,7 @@ import { lineChart, barChart } from './chart.js';
 const VERSION = '1.2.0';
 // Must match SHELL in sw.js: bump both whenever a page file changes, or the
 // service worker keeps serving the old files.
-const SHELL_VERSION = 'pct-shell-v6';
+const SHELL_VERSION = 'pct-shell-v7';
 const TEST_IMAGE = 'assets/bus.jpg';
 
 const state = {
@@ -1517,9 +1517,16 @@ function renderTune(R) {
   const rows = [];
   if (T.ort?.error) rows.push([t('tune.ort'), thr(rec.threads.ort), t('tune.ortError')]);
   else {
-    rows.push([t('tune.ort'), thr(rec.threads.ort), T.ort.best.k === T.ort.def
-      ? t('tune.ortSame', { ms: fmtMs(T.ort.best.ms, L) })
-      : t('tune.ortGain', { ms: fmtMs(T.ort.best.ms, L), def: fmtMs(T.ort.defMs, L), k: T.ort.def, pct: Math.round((T.ort.gain - 1) * 100) })]);
+    const g = { ms: fmtMs(T.ort.best.ms, L), def: fmtMs(T.ort.defMs, L), k: T.ort.def };
+    let why = T.ort.best.k === T.ort.def ? t('tune.ortSame', { ms: g.ms })
+      : T.ort.gain >= 2 ? t('tune.ortGainX', { ...g, x: fmt(T.ort.gain, L, 1) })
+        : t('tune.ortGain', { ...g, pct: Math.round((T.ort.gain - 1) * 100) });
+    // The lesson of the curve, when it shows: more cores can be much slower.
+    const all = T.ort.rows.find((r) => r.k === T.curves.threads);
+    if (all && all.k !== T.ort.best.k && all.k !== T.ort.def && all.ms >= 1.3 * T.ort.best.ms) {
+      why += ` ${t('tune.ortAll', { n: all.k, ms: fmtMs(all.ms, L), x: fmt(all.ms / T.ort.best.ms, L, 1) })}`;
+    }
+    rows.push([t('tune.ort'), thr(rec.threads.ort), why]);
   }
   rows.push([t('tune.llm'), thr(rec.threads.llm), t(rec.threads.llmBasis === 'estimate' ? 'tune.llmEst' : 'tune.llmDefault')]);
   if (rec.threads.long) rows.push([t('tune.long'), thr(rec.threads.long), t('tune.longWhy', { pct: Math.round(R.sustain.ratio * 100) })]);
